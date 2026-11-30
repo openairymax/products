@@ -640,6 +640,11 @@ static airy_err_t grad_arb_stage(airy_grad_coordinator_t *coord, const airy_task
         if (rc == AIRY_E2BIG) {
             full = 1;
         } else if (rc != AIRY_SUCCESS) {
+            /* O-47：补丁域构造失败按无效裁决记账，不得并入 converged——
+             * accept C 只是放行计划，不是语义复核通过；缺这一笔会让统计
+             * 把「复核缺失」误报成「已收敛」。 */
+            coord->stats.arbiter_invalid++;
+            coord->stats.stage = GRAD_STAGE_ARBITER;
             AIRY_LOG_WARN("GRAD-B: patch_invalid (err=%d defects=%zu), accepting C verdict",
                           (int)rc, v.defect_count);
             grad_progress(coord, 0, "grad_patch_invalid", "{\"fallback\":\"accept_c_verdict\"}");
