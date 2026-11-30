@@ -31,6 +31,9 @@ typedef struct gateway_business_ctx_s gateway_business_ctx_t;
 typedef struct {
     gateway_business_ctx_t *biz_ctx;
     gw_proto_router_t *router;
+    /* O-69：gateway 自身 status/health 查询所需的服务句柄（gateway_service_t），
+     * 由 gw_boot 注入；为 NULL 时两类方法返回 -32603 而非静默 -32601。 */
+    void *service;
 } gateway_entry_ctx_t;
 
 /**

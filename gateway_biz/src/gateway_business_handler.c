@@ -29,6 +29,8 @@
 
 #include "gateway_cap_registry.h"
 
+#include "gateway_service.h"
+
 #include "logging.h"
 #include "platform.h"
 #include "gateway_protocol_router.h"
@@ -353,6 +355,61 @@ static int is_a2a_jsonrpc_method(const char *method)
     return 0;
 }
 
+/* O-69：gateway 自身的 status/health 查询接入生产 RPC 方法表。
+ * 方法名 health_check / get_stats（与 gateway_d/.manifest 的 methods 一致）。
+ * 由 gateway_protocol_entry 在 JSON-RPC 检测阶段拦截，避免落入业务能力
+ * 注册表后被 fail-closed 成 -32601。 */
+static char *gw_l0_status(const char *method, void *service, const cJSON *id)
+{
+    gateway_service_t svc = (gateway_service_t)service;
+    if (!svc)
+        return jsonrpc_error(-32603, "gateway service unavailable", id);
+
+    cJSON *result = cJSON_CreateObject();
+    if (!result)
+        return NULL;
+
+    if (strcmp(method, "health_check") == 0) {
+        airy_err_t hc = gateway_service_healthcheck(svc);
+        cJSON_AddBoolToObject(result, "healthy", hc == AIRY_SUCCESS);
+        cJSON_AddNumberToObject(result, "status", (double)hc);
+    } else if (strcmp(method, "get_stats") == 0) {
+        airy_svc_stats_t stats;
+        if (gateway_service_get_stats(svc, &stats) != AIRY_SUCCESS) {
+            cJSON_Delete(result);
+            return jsonrpc_error(-32603, "gateway stats unavailable", id);
+        }
+        cJSON_AddNumberToObject(result, "request_count", (double)stats.request_count);
+        cJSON_AddNumberToObject(result, "success_count", (double)stats.success_count);
+        cJSON_AddNumberToObject(result, "error_count", (double)stats.error_count);
+        cJSON_AddNumberToObject(result, "concurrent", (double)stats.current_concurrent);
+        cJSON_AddNumberToObject(result, "avg_time_ms", stats.avg_time_ms);
+    } else {
+        cJSON_Delete(result);
+        return NULL;
+    }
+
+    cJSON *out = cJSON_CreateObject();
+    if (!out) {
+        cJSON_Delete(result);
+        return NULL;
+    }
+    cJSON_AddStringToObject(out, "jsonrpc", "2.0");
+    if (id && cJSON_IsString(id)) {
+        cJSON_AddStringToObject(out, "id", id->valuestring);
+    } else if (id && cJSON_IsNumber(id)) {
+        cJSON_AddNumberToObject(out, "id", id->valuedouble);
+    } else {
+        cJSON *nid = cJSON_CreateNull();
+        if (nid)
+            cJSON_AddItemToObject(out, "id", nid);
+    }
+    cJSON_AddItemToObject(out, "result", result);
+    char *resp = cJSON_PrintUnformatted(out);
+    cJSON_Delete(out);
+    return resp;
+}
+
 char *gateway_protocol_entry(void *request, void *user_data)
 {
     const gateway_entry_ctx_t *ectx = (const gateway_entry_ctx_t *)user_data;
@@ -390,6 +447,16 @@ char *gateway_protocol_entry(void *request, void *user_data)
         if (root) {
             cJSON *m = cJSON_GetObjectItem(root, "method");
             if (cJSON_IsString(m)) {
+                /* O-69：gateway 自身 status/health 走生产 RPC 方法表。 */
+                if (strcmp(m->valuestring, "health_check") == 0 ||
+                    strcmp(m->valuestring, "get_stats") == 0) {
+                    char *resp = gw_l0_status(m->valuestring, ectx->service,
+                                              cJSON_GetObjectItem(root, "id"));
+                    cJSON_Delete(root);
+                    if (resp)
+                        return resp;
+                    return jsonrpc_error(-32603, "gateway status query failed", NULL);
+                }
                 if (is_mcp_jsonrpc_method(m->valuestring)) {
                     proto = GW_PROTO_DETECT_MCP;
                 } else if (is_a2a_jsonrpc_method(m->valuestring)) {

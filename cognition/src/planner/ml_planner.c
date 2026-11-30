@@ -80,12 +80,30 @@ static bool ml_planner_try_load_model(ml_planner_data_t *data)
     if (!data)
         return false;
 
+    /* model_path 提供时必须真实打开校验：存在且非空才认为加载成功，
+     * 否则返回失败，由工厂拒绝创建，避免“只分配模型就返回 true”。 */
+    if (data->model_path) {
+        FILE *fp = fopen(data->model_path, "rb");
+        if (!fp) {
+            AIRY_LOG_ERROR("ML planner: cannot open model_path '%s'", data->model_path);
+            return false;
+        }
+        char probe[1];
+        size_t got = fread(probe, 1, sizeof(probe), fp);
+        fclose(fp);
+        if (got == 0) {
+            AIRY_LOG_ERROR("ML planner: model_path '%s' is empty/unreadable",
+                           data->model_path);
+            return false;
+        }
+        AIRY_LOG_INFO("ML planner: model_path '%s' validated", data->model_path);
+    }
+
     /* [DESIGN] Rule-based planning is the current primary path.
      * ML runtime integration (ONNX/TFLite) is planned for a future release
      * to enhance planning quality with learned task decomposition patterns. */
     SAFE_MALLOC_ARRAY(data->model, 1, sizeof(ml_model_t));
     if (!data->model) {
-        data->rule_based_active = true;
         return false;
     }
 
@@ -563,7 +581,16 @@ airy_plan_strategy_t *airy_plan_ml_create(const char *model_path, airy_llm_servi
 
     /* Attempt to load model if path provided */
     if (model_path) {
-        ml_planner_try_load_model(data);
+        if (!ml_planner_try_load_model(data)) {
+            AIRY_LOG_ERROR("ML planner: model load failed for '%s'", model_path);
+            if (data->model_path)
+                AIRY_FREE(data->model_path);
+            if (data->lock)
+                airy_mtx_free(data->lock);
+            AIRY_FREE(data);
+            AIRY_FREE(strat);
+            return NULL;
+        }
     } else {
         data->rule_based_active = true;
         AIRY_LOG_INFO("ML planner: no model path, using rule-based planning");
