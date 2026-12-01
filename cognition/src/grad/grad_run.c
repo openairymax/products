@@ -105,6 +105,10 @@ airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *se
     grad_cfg.s1_failure = grad_llm_s1_failure;
     grad_cfg.round_note_cb = grad_llm_round_note;
     grad_cfg.round_note_user_data = &grad_ctx;
+    /* O-99（0.1.21）：非轻载档注入 E-04 语义级复核回调（模型 B 承载）；
+     * 轻载档在下方显式清空，保持零生成 token 的确定性四验契约。 */
+    grad_cfg.semantic_fn = grad_llm_semantic_guard;
+    grad_cfg.semantic_user_data = &grad_ctx;
     /* 2.3.14 GRAD 决策链可见性：阶段进度回调经 launch 透传。 */
     grad_cfg.progress_cb = launch->progress_cb;
     grad_cfg.progress_user_data = launch->progress_user_data;
@@ -119,6 +123,8 @@ airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *se
         grad_cfg.s1_failure = NULL;
         grad_cfg.round_note_cb = NULL;
         grad_cfg.round_note_user_data = NULL;
+        grad_cfg.semantic_fn = NULL;
+        grad_cfg.semantic_user_data = NULL;
     }
 
     airy_grad_coordinator_t *grad_coord = NULL;

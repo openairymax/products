@@ -802,10 +802,19 @@ airy_err_t airy_grad_coordinator_execute(airy_grad_coordinator_t *coord,
             grad_progress(coord, 0, "grad_verify_start", pb);
         }
         /* C5（0.1.20）：透传 goal，启用确定性 E-04 purpose-drift 守卫
-         * （guard 节点 outputs 与 goal 关键词实体交集判定）。 */
-        err = airy_grad_verify_scope_g(plan, &coord->config.budget, goal,
-                                       (const char *const *)delta_scope, delta_scope_count,
-                                       &report);
+         * （guard 节点 outputs 与 goal 关键词实体交集判定）。
+         * O-99（0.1.21）：注入语义复核回调时改走语义档——确定性关键词
+         * 交集之上叠加模型 B 的语义裁决（无回调则维持原确定性路径）。 */
+        if (coord->config.semantic_fn) {
+            err = airy_grad_verify_scope_semantic_g(
+                plan, &coord->config.budget, goal, (const char *const *)delta_scope,
+                delta_scope_count, coord->config.semantic_fn, coord->config.semantic_user_data,
+                &report);
+        } else {
+            err = airy_grad_verify_scope_g(plan, &coord->config.budget, goal,
+                                           (const char *const *)delta_scope, delta_scope_count,
+                                           &report);
+        }
         if (err != AIRY_SUCCESS && err != AIRY_EINVAL) {
             AIRY_LOG_WARN("GRAD: verify failed (err=%d), aborting loop", (int)err);
             coord->stats.stage = GRAD_STAGE_VERIFY;

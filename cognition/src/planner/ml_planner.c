@@ -69,54 +69,6 @@ static void ml_planner_destroy(airy_plan_strategy_t *strategy)
 }
 
 /**
- * @brief Initialize model handle (currently uses rule-based planning)
- *
- * This function prepares the planner for rule-based planning, which is
- * the current production-safe primary path. ML runtime integration
- * will be added in a future release.
- */
-static bool ml_planner_try_load_model(ml_planner_data_t *data)
-{
-    if (!data)
-        return false;
-
-    /* model_path 提供时必须真实打开校验：存在且非空才认为加载成功，
-     * 否则返回失败，由工厂拒绝创建，避免“只分配模型就返回 true”。 */
-    if (data->model_path) {
-        FILE *fp = fopen(data->model_path, "rb");
-        if (!fp) {
-            AIRY_LOG_ERROR("ML planner: cannot open model_path '%s'", data->model_path);
-            return false;
-        }
-        char probe[1];
-        size_t got = fread(probe, 1, sizeof(probe), fp);
-        fclose(fp);
-        if (got == 0) {
-            AIRY_LOG_ERROR("ML planner: model_path '%s' is empty/unreadable",
-                           data->model_path);
-            return false;
-        }
-        AIRY_LOG_INFO("ML planner: model_path '%s' validated", data->model_path);
-    }
-
-    /* [DESIGN] Rule-based planning is the current primary path.
-     * ML runtime integration (ONNX/TFLite) is planned for a future release
-     * to enhance planning quality with learned task decomposition patterns. */
-    SAFE_MALLOC_ARRAY(data->model, 1, sizeof(ml_model_t));
-    if (!data->model) {
-        return false;
-    }
-
-    data->model->handle = NULL;
-    data->model->predict = NULL;
-    data->rule_based_active = true;
-
-    AIRY_LOG_INFO(
-        "ML planner: rule-based planning initialized, ML integration planned for a future release");
-    return true;
-}
-
-/**
  * @brief Rule-based task decomposition by intent type
  *
  * Maps intent types to structured task decompositions with
@@ -579,22 +531,25 @@ airy_plan_strategy_t *airy_plan_ml_create(const char *model_path, airy_llm_servi
         AIRY_ERROR_NULL(AIRY_ERR_INVALID_PARAM, "null parameter");
     }
 
-    /* Attempt to load model if path provided */
+    /* O-82：无编译期 ML 运行时（ONNX/TFLite）时，任何 model_path 都
+     * 无法产生推理能力。接受路径再静默回落规则路径是对调用方的虚假
+     * 承诺（"模型已加载"），此处 fail-closed 拒绝；纯规则路径请传
+     * model_path=NULL。 */
     if (model_path) {
-        if (!ml_planner_try_load_model(data)) {
-            AIRY_LOG_ERROR("ML planner: model load failed for '%s'", model_path);
-            if (data->model_path)
-                AIRY_FREE(data->model_path);
-            if (data->lock)
-                airy_mtx_free(data->lock);
-            AIRY_FREE(data);
-            AIRY_FREE(strat);
-            return NULL;
-        }
-    } else {
-        data->rule_based_active = true;
-        AIRY_LOG_INFO("ML planner: no model path, using rule-based planning");
+        AIRY_LOG_ERROR("ML planner: model_path '%s' rejected — no ML runtime compiled in "
+                       "(predict=NULL), refusing silent rule-based fallback",
+                       model_path);
+        if (data->model_path)
+            AIRY_FREE(data->model_path);
+        if (data->lock)
+            airy_mtx_free(data->lock);
+        AIRY_FREE(data);
+        AIRY_FREE(strat);
+        return NULL;
     }
+
+    data->rule_based_active = true;
+    AIRY_LOG_INFO("ML planner: no model path, using rule-based planning");
 
     strat->plan = ml_planner_plan;
     strat->destroy = ml_planner_destroy;

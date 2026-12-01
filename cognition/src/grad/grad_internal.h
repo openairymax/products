@@ -233,6 +233,10 @@ typedef struct airy_grad_config {
     uint32_t arbiter_on_failure;
     grad_round_note_fn round_note_cb;
     void *round_note_user_data;
+    /* O-99（0.1.21）：E-04 语义级复核回调。非 NULL 时协调器以语义档校验
+     * 护栏节点（模型 B 承载判定）；NULL 时保持确定性四验（无语义补强）。 */
+    airy_grad_semantic_fn semantic_fn;
+    void *semantic_user_data;
 } airy_grad_config_t;
 
 #define AIRY_GRAD_CONFIG_DEFAULTS                \
@@ -247,7 +251,9 @@ typedef struct airy_grad_config {
      .s1_failure = NULL,                         \
      .arbiter_on_failure = AIRY_GRAD_AOF_E04_ONLY, \
      .round_note_cb = NULL,                      \
-     .round_note_user_data = NULL}
+     .round_note_user_data = NULL,               \
+     .semantic_fn = NULL,                        \
+     .semantic_user_data = NULL}
 
 /**
  * @brief Single-round verification/fix record (decision-chain log unit).
@@ -477,6 +483,19 @@ airy_err_t grad_llm_s2_plan(const airy_gccp_goal_t *goal, const char *patch_json
  */
 airy_err_t grad_llm_s1_arbiter(const airy_gccp_goal_t *goal, const airy_grad_report_t *report,
                                const airy_task_plan_t *plan, char **out_verdict, void *user_data);
+
+/**
+ * @brief E-04 语义级复核回调（O-99，airy_grad_semantic_fn 实现）。
+ *
+ * 以模型 B 角色对单个 invariant_guard 节点做「节点目标/输出 与 goal 端点
+ * 语义一致否」二值判定，补强确定性关键词交集无法覆盖的同义/上下位漂移。
+ * 后端不可用（无补全闭包、调用失败或输出非 YES/NO）返回 -1，由验证器
+ * fail-closed 处理。
+ *
+ * @return 1 一致 / 0 漂移 / -1 后端不可用或未知
+ */
+int grad_llm_semantic_guard(void *vctx, const airy_gccp_goal_t *goal,
+                            const airy_task_plan_t *plan, const char *node_id);
 
 /**
  * @brief Open/create the decision-chain log (JSONL, append mode).

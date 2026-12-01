@@ -259,3 +259,81 @@ airy_err_t grad_llm_call(grad_llm_ctx_t *ctx, const char *system, const char *us
         llm_ops->response_free(resp);
     return AIRY_SUCCESS;
 }
+
+/**
+ * O-99：E-04 语义级复核（模型 B 承载）。
+ *
+ * 确定性 purpose-drift 只做关键词交集，同义/上下位漂移会漏判。本回调把
+ * guard 节点的目标与产出、目标端点一并交给模型 B 做二值语义裁决；任何
+ * 不确定（无闭包、调用失败、标签歧义）一律返回 -1，由验证器 fail-closed。
+ */
+static const char GRAD_E04_SYSTEM_PROMPT[] =
+    "你是 GRAD 的 E-04 语义护栏复核器。判断给定任务节点是否仍服务于目标端点"
+    "（语义一致即 pass，允许同义改述；偏离、降级或替换目标即 fail）。"
+    "只输出 JSON：{\"e04\":\"pass\"} 或 {\"e04\":\"fail\"}，不要输出其他内容。";
+
+int grad_llm_semantic_guard(void *vctx, const airy_gccp_goal_t *goal,
+                            const airy_task_plan_t *plan, const char *node_id)
+{
+    grad_llm_ctx_t *ctx = (grad_llm_ctx_t *)vctx;
+    if (!ctx || !ctx->complete || !plan || !node_id)
+        return -1;
+
+    const airy_task_node_t *node = NULL;
+    for (size_t i = 0; i < plan->task_plan_node_count; i++) {
+        const airy_task_node_t *n = plan->task_plan_nodes[i];
+        if (n && n->task_node_id && strcmp(n->task_node_id, node_id) == 0) {
+            node = n;
+            break;
+        }
+    }
+    if (!node)
+        return -1;
+
+    char outs[512];
+    size_t off = 0;
+    outs[0] = '\0';
+    for (size_t i = 0; i < node->task_node_outputs_count && i < 4;
+         i++) {
+        const char *o = node->task_node_outputs[i];
+        if (!o)
+            continue;
+        int w = snprintf(outs + off, sizeof(outs) - off, "- %.200s\n", o);
+        if (w < 0)
+            break;
+        off += (size_t)w;
+        if (off >= sizeof(outs))
+            break;
+    }
+    if (off == 0)
+        snprintf(outs, sizeof(outs), "- (无输出声明)\n");
+
+    const char *endpoint = (goal && goal->goal_endpoint) ? goal->goal_endpoint : "";
+    char user[1536];
+    snprintf(user, sizeof(user), "目标端点：%.400s\n节点目标：%.400s\n节点产出：\n%s", endpoint,
+             node->task_node_goal ? node->task_node_goal : "", outs);
+
+    char *text = NULL;
+    size_t len = 0;
+    /* 判据是二值标签而非 JSON 文档：关闭围栏剥离，按原文取标签。 */
+    int saved = ctx->fence_strip_off;
+    ctx->fence_strip_off = 1;
+    airy_err_t err = grad_llm_call(ctx, GRAD_E04_SYSTEM_PROMPT, user,
+                                   ctx->s1_verify_model ? ctx->s1_verify_model : ctx->s2_model,
+                                   AIRY_GRAD_ROLE_B, &text, &len);
+    ctx->fence_strip_off = saved;
+    if (err != AIRY_SUCCESS || !text)
+        return -1;
+
+    /* 两个标签同时出现即视为歧义：宁可 fail-closed 也不猜。 */
+    const char *pass = strstr(text, "\"pass\"");
+    const char *fail = strstr(text, "\"fail\"");
+    int verdict = -1;
+    if (pass && !fail)
+        verdict = 1;
+    else if (fail && !pass)
+        verdict = 0;
+    AIRY_FREE(text);
+    (void)len;
+    return verdict;
+}
