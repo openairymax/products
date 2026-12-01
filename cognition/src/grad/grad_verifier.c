@@ -783,19 +783,34 @@ airy_grad_error_t grad_err_rank(uint32_t errors)
  * bitmap and the report detail of the first hit; the single-value
  * verdict is then chosen by priority E-02 > E-05 > E-01 > E-03 > E-04
  * (metadata completeness gates causal judgment — complete the metadata
- * first, then judge causality).
+ * first, then judge causality). The optional semantic pass (with_semantic,
+ * G-04) runs before the single-value verdict is chosen, so the ranked
+ * verdict always reflects the final errors bitmap.
  */
+static void grad_semantic_tail(const airy_task_plan_t *plan, const airy_gccp_goal_t *goal,
+                               int with_semantic, airy_grad_semantic_fn semantic_fn,
+                               void *semantic_ctx, airy_grad_report_t *report)
+{
+    if (with_semantic)
+        grad_check_guard_semantic(plan, goal, semantic_fn, semantic_ctx, report);
+    report->error = grad_err_rank(report->errors);
+}
+
 static airy_err_t grad_verify_impl(const airy_task_plan_t *plan, const airy_grad_budget_t *budget,
                                    const airy_gccp_goal_t *goal, const char *const *scope_nodes,
-                                   size_t scope_count, airy_grad_report_t *report)
+                                   size_t scope_count, int with_semantic,
+                                   airy_grad_semantic_fn semantic_fn, void *semantic_ctx,
+                                   airy_grad_report_t *report)
 {
     if (!plan || !report)
         return AIRY_EINVAL;
 
     __builtin_memset(report, 0, sizeof(airy_grad_report_t));
 
-    if (plan->task_plan_node_count == 0 || !plan->task_plan_nodes)
+    if (plan->task_plan_node_count == 0 || !plan->task_plan_nodes) {
+        grad_semantic_tail(plan, goal, with_semantic, semantic_fn, semantic_ctx, report);
         return AIRY_SUCCESS;
+    }
 
     for (size_t i = 0; i < plan->task_plan_node_count; i++) {
         if (plan->task_plan_nodes[i] && plan->task_plan_nodes[i]->task_node_invariant_guard)
@@ -810,7 +825,7 @@ static airy_err_t grad_verify_impl(const airy_task_plan_t *plan, const airy_grad
         return AIRY_ENOMEM;
     if (kahn_ret == -1) {
         report->errors |= AIRY_GRAD_ERR_BIT(AIRY_GRAD_E02_DEADLOCK);
-        report->error = AIRY_GRAD_E02_DEADLOCK;
+        grad_semantic_tail(plan, goal, with_semantic, semantic_fn, semantic_ctx, report);
         return AIRY_SUCCESS;
     }
 
@@ -859,7 +874,7 @@ static airy_err_t grad_verify_impl(const airy_task_plan_t *plan, const airy_grad
     if (closure)
         AIRY_FREE(closure);
 
-    report->error = grad_err_rank(report->errors);
+    grad_semantic_tail(plan, goal, with_semantic, semantic_fn, semantic_ctx, report);
 
     return AIRY_SUCCESS;
 }
@@ -867,7 +882,7 @@ static airy_err_t grad_verify_impl(const airy_task_plan_t *plan, const airy_grad
 airy_err_t airy_grad_verify_plan_g(const airy_task_plan_t *plan, const airy_grad_budget_t *budget,
                                    const airy_gccp_goal_t *goal, airy_grad_report_t *report)
 {
-    return grad_verify_impl(plan, budget, goal, NULL, 0, report);
+    return grad_verify_impl(plan, budget, goal, NULL, 0, 0, NULL, NULL, report);
 }
 
 airy_err_t airy_grad_verify_plan(const airy_task_plan_t *plan, const airy_grad_budget_t *budget,
@@ -880,7 +895,7 @@ airy_err_t airy_grad_verify_scope_g(const airy_task_plan_t *plan, const airy_gra
                                     const airy_gccp_goal_t *goal, const char *const *scope_nodes,
                                     size_t scope_count, airy_grad_report_t *report)
 {
-    return grad_verify_impl(plan, budget, goal, scope_nodes, scope_count, report);
+    return grad_verify_impl(plan, budget, goal, scope_nodes, scope_count, 0, NULL, NULL, report);
 }
 
 airy_err_t airy_grad_verify_scope(const airy_task_plan_t *plan, const airy_grad_budget_t *budget,
@@ -897,14 +912,7 @@ airy_err_t airy_grad_verify_plan_semantic_g(const airy_task_plan_t *plan,
                                             void *semantic_ctx,
                                             airy_grad_report_t *report)
 {
-    if (!plan || !report)
-        return AIRY_EINVAL;
-    airy_err_t rc = grad_verify_impl(plan, budget, goal, NULL, 0, report);
-    if (rc != AIRY_SUCCESS)
-        return rc;
-    grad_check_guard_semantic(plan, goal, semantic_fn, semantic_ctx, report);
-    report->error = grad_err_rank(report->errors);
-    return AIRY_SUCCESS;
+    return grad_verify_impl(plan, budget, goal, NULL, 0, 1, semantic_fn, semantic_ctx, report);
 }
 
 airy_err_t airy_grad_verify_scope_semantic_g(const airy_task_plan_t *plan,
@@ -916,14 +924,8 @@ airy_err_t airy_grad_verify_scope_semantic_g(const airy_task_plan_t *plan,
                                              void *semantic_ctx,
                                              airy_grad_report_t *report)
 {
-    if (!plan || !report)
-        return AIRY_EINVAL;
-    airy_err_t rc = grad_verify_impl(plan, budget, goal, scope_nodes, scope_count, report);
-    if (rc != AIRY_SUCCESS)
-        return rc;
-    grad_check_guard_semantic(plan, goal, semantic_fn, semantic_ctx, report);
-    report->error = grad_err_rank(report->errors);
-    return AIRY_SUCCESS;
+    return grad_verify_impl(plan, budget, goal, scope_nodes, scope_count, 1, semantic_fn,
+                            semantic_ctx, report);
 }
 
 const char *airy_grad_error_str(airy_grad_error_t err)
