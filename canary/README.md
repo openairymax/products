@@ -32,6 +32,11 @@ C0 proposed ──▶ C1 shadow ──▶ C2 canary ──▶ C3 adopted
                                   └──────────────┴──▶ C4 rolled back
 ```
 
+> Note: `C1` shadow is currently a state placeholder and offline review
+> window only. The kernel does not route traffic to shadow instances;
+> host `route` returns 0 throughout `C1`. Online shadow evaluation is not
+> implemented yet.
+
 `C2` ramps in three stages (10 % → 50 % → 100 %), each stage dwelling at
 least two hours (`CANARY_DWELL_MS`). `C3` writes a local overlay manifest
 recording the base SHA-256; `C4` restores the previous manifest and never
