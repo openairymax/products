@@ -206,7 +206,7 @@ airy_err_t airy_gccp_ocp_solve(const airy_gccp_ocp_problem_t *p, airy_gccp_ocp_s
     if (!(p->t_horizon > 0.0) || p->steps == 0 || !(p->u_max > p->u_min))
         return AIRY_EINVAL;
 
-    memset(sol, 0, sizeof(*sol));
+    __builtin_memset(sol, 0, sizeof(*sol));
     airy_gccp_ocp_tpbvp(p, sol);
 
     /* 终端约束检查（独立裁决）：位移/速度终端误差均落在容差内才可行 */
@@ -235,7 +235,7 @@ void gccp_ocp_refine(airy_gccp_probe_t *probe, const char *input, size_t input_l
         h *= 1099511628211ULL;
     }
     airy_gccp_ocp_problem_t p;
-    memset(&p, 0, sizeof(p));
+    __builtin_memset(&p, 0, sizeof(p));
     p.x1_0 = 0.0;
     p.x2_0 = 0.0;
     p.x1_f = 1.0 + (double)(h % 1000ULL) / 1000.0;          /* 标称位移 ∈ [1,2) */

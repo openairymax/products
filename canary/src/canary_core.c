@@ -284,7 +284,7 @@ int canary_shadow_metrics(const canary_t *c, canary_shadow_metrics_t *out)
 
     if (!c || !out)
         return -1;
-    memset(out, 0, sizeof(*out));
+    __builtin_memset(out, 0, sizeof(*out));
     samples = atomic_load(&c->shadow_samples);
     out->samples = samples;
     out->agree = atomic_load(&c->shadow_agree);
