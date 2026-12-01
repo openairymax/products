@@ -306,9 +306,9 @@ static void gw_hall_board_fill(cJSON *entries)
         }
 
         /* C-18：账本同源后，终态由 agent_d 的 task_state 事件给出
-         * （completed/failed/cancelled），progress 事件给出过程进度；
-         * run_result 仅作旧数据兼容。事件已按 (ts_utc, gseq) 排序，
-         * 后者自然覆盖前者。 */
+         * （completed/failed/cancelled/unverified，与 ledger 终态值域一致），
+         * progress 事件给出过程进度；run_result 仅作旧数据兼容。事件已按
+         * (ts_utc, gseq) 排序，后者自然覆盖前者。 */
         if (strcmp(ev->valuestring, "task_state") == 0) {
             const cJSON *st = cJSON_GetObjectItem(content, "state");
             const cJSON *pg = cJSON_GetObjectItem(content, "progress");
@@ -316,7 +316,8 @@ static void gw_hall_board_fill(cJSON *entries)
                 const char *state = st->valuestring;
                 bool terminal = strcmp(state, "completed") == 0 ||
                                 strcmp(state, "failed") == 0 ||
-                                strcmp(state, "cancelled") == 0;
+                                strcmp(state, "cancelled") == 0 ||
+                                strcmp(state, "unverified") == 0;
                 cJSON_ReplaceItemInObject(ent, "state", cJSON_CreateString(
                                                               terminal ? state : "running"));
                 cJSON_ReplaceItemInObject(
