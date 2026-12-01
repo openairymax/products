@@ -180,6 +180,7 @@ set(COGNITION_SOURCES
     src/gccp/gccp.c
     src/gccp/gccp_llm_json.c
     src/gccp/gccp_heuristic.c
+    src/gccp/gccp_ocp.c
     # GRAD 计划级批判环策略载荷（0.1.19 M5-4 §267，自 atoms/coreloopthree
     # src/cognition/grad 迁入；机制核仅留 grad.h 契约 + 机制面分发）
     src/grad/grad_verifier.c

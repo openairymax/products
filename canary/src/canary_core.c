@@ -69,6 +69,10 @@ int canary_new(canary_t **out, const char *root, const char *module)
     atomic_init(&c->ks_until, 0ll);
     atomic_init(&c->n_total, 0ull);
     atomic_init(&c->n_picked, 0ull);
+    atomic_init(&c->shadow_samples, 0ull);
+    atomic_init(&c->shadow_agree, 0ull);
+    atomic_init(&c->shadow_mismatch, 0ull);
+    atomic_init(&c->shadow_errors, 0ull);
     *out = c;
     return 0;
 fail:
@@ -134,6 +138,16 @@ int canary_to_canary(canary_t *c, uint64_t now_ms)
 {
     if (!c)
         return -1;
+    /* O-100：影子评估已接线时，样本与失配率未达标不推进 C1→C2。
+     * 未接线（旁路）或样本不足时保持原有语义，不阻断既有宿主。 */
+    if (c->shadow_baseline && c->shadow_candidate) {
+        uint64_t samples = atomic_load(&c->shadow_samples);
+        uint64_t mismatch = atomic_load(&c->shadow_mismatch);
+
+        if (samples >= CANARY_SHADOW_MIN_SAMPLES &&
+            mismatch * 1000000ull / samples > (uint64_t)CANARY_SHADOW_MAX_MISMATCH_PPM)
+            return CANARY_SHADOW_EVAL_FAIL;
+    }
     if (move(c, CANARY_ST_CANARY) != 0)
         return -1;
     c->stage_since = now_ms;
@@ -217,6 +231,68 @@ int canary_route(canary_t *c, uint32_t salt)
         return 0;
     atomic_fetch_add(&c->n_picked, 1ull);
     return 1;
+}
+
+/* ---- O-100 影子评估：真实流量并行跑基线与候选策略并累计对比指标 ---- */
+
+void canary_shadow_policy(canary_t *c, canary_shadow_fn baseline,
+                          canary_shadow_fn candidate, void *user)
+{
+    if (!c)
+        return;
+    c->shadow_baseline = baseline;
+    c->shadow_candidate = candidate;
+    c->shadow_user = user;
+    atomic_store(&c->shadow_samples, 0ull);
+    atomic_store(&c->shadow_agree, 0ull);
+    atomic_store(&c->shadow_mismatch, 0ull);
+    atomic_store(&c->shadow_errors, 0ull);
+}
+
+int canary_shadow_eval(canary_t *c, const void *input, size_t input_len)
+{
+    int base = 0;
+    int cand = 0;
+    int rb;
+    int rc;
+
+    if (!c || !input)
+        return -1;
+    /* 仅 C1 影子态对真实流量求值；其他态与未接线一律旁路。 */
+    if (atomic_load(&c->st) != CANARY_ST_SHADOW)
+        return 0;
+    if (!c->shadow_baseline || !c->shadow_candidate)
+        return 0;
+
+    rb = c->shadow_baseline(c->shadow_user, input, input_len, &base);
+    rc = c->shadow_candidate(c->shadow_user, input, input_len, &cand);
+    atomic_fetch_add(&c->shadow_samples, 1ull);
+    if (rb != 0 || rc != 0) {
+        atomic_fetch_add(&c->shadow_errors, 1ull);
+        return 1;
+    }
+    if (base == cand)
+        atomic_fetch_add(&c->shadow_agree, 1ull);
+    else
+        atomic_fetch_add(&c->shadow_mismatch, 1ull);
+    return 1;
+}
+
+int canary_shadow_metrics(const canary_t *c, canary_shadow_metrics_t *out)
+{
+    uint64_t samples;
+
+    if (!c || !out)
+        return -1;
+    memset(out, 0, sizeof(*out));
+    samples = atomic_load(&c->shadow_samples);
+    out->samples = samples;
+    out->agree = atomic_load(&c->shadow_agree);
+    out->mismatch = atomic_load(&c->shadow_mismatch);
+    out->errors = atomic_load(&c->shadow_errors);
+    if (samples > 0)
+        out->mismatch_ppm = (uint32_t)(out->mismatch * 1000000ull / samples);
+    return 0;
 }
 
 canary_state_t canary_state(const canary_t *c)

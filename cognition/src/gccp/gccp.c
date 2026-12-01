@@ -118,6 +118,10 @@ airy_err_t gccp_probe(airy_gccp_complete_fn complete, void *complete_ctx, const 
         if (!*out_probe)
             return AIRY_ENOMEM;
         probe_guard(*out_probe, input, input_len);
+        /* OCP 求解通道（O-103）：AIRY_GCCP_OCP=1 时以 PMP/TPBVP 数值求解
+         * 名义目标可达性，按可行性修正降级 prefill 置信度（启发式快速
+         * 通道保留，配置关闭时零行为变化）。 */
+        gccp_ocp_refine(*out_probe, input, input_len);
         AIRY_LOG_INFO("GCCP: probe degraded (no LLM), questions=%zu", (*out_probe)->question_count);
         return AIRY_EOK;
     }
@@ -155,6 +159,8 @@ airy_err_t gccp_probe(airy_gccp_complete_fn complete, void *complete_ctx, const 
         if (!*out_probe)
             return AIRY_ENOMEM;
         probe_guard(*out_probe, input, input_len);
+        /* OCP 求解通道（O-103）：LLM 调用失败的降级路径同样按配置精修 */
+        gccp_ocp_refine(*out_probe, input, input_len);
         return AIRY_EOK;
     }
 

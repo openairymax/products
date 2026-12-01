@@ -89,6 +89,23 @@ typedef struct airy_grad_budget {
 } airy_grad_budget_t;
 
 /**
+ * @brief E-04 语义级复核回调（O-99）。
+ *
+ * 调用方注入模型/嵌入相似度实现，对单个 guard 节点与 goal 的语义一致性
+ * 给出裁决。确定性 purpose-drift 仅做关键词重叠，无法识别同义/上下位
+ * 漂移；此回调提供语义级补强。
+ *
+ * @param ctx 调用方上下文（BORROW）
+ * @param goal GCCP 目标（BORROW）
+ * @param plan 任务计划（BORROW）
+ * @param node_id 待复核的 invariant_guard 节点 ID（BORROW）
+ * @return 1 一致(PASS)；0 漂移(FAIL)；-1 后端不可用/未知（fail-closed）
+ */
+typedef int (*airy_grad_semantic_fn)(void *ctx, const airy_gccp_goal_t *goal,
+                                     const airy_task_plan_t *plan, const char *node_id);
+
+
+/**
  * @brief 差分验证闭包：scope 节点 + 全部依赖前驱 + 直接后继
  *        （GRAD V3.0 §6.4 一阶闭包，0.1.20 C6 修补 scope 复用）。
  *
@@ -183,6 +200,32 @@ airy_err_t airy_grad_verify_plan_g(const airy_task_plan_t *plan,
                                    airy_grad_report_t *report);
 
 /**
+ * @brief 全计划验证 + E-04 语义级复核（O-99）。
+ *
+ * 在 airy_grad_verify_plan_g 的确定性判据之上，对每个 invariant_guard
+ * 节点调用 semantic_fn 做模型/嵌入级复核。semantic_fn 为 NULL（无后端）
+ * 或返回 -1 时 fail-closed：存在 guard 节点即判 E-04 漂移并计入
+ * n_degraded，绝不以“缺失证据”放行。
+ *
+ * @param plan [in] Task plan (non-NULL, BORROW)
+ * @param budget [in] Resource budget (NULL = no E-03 constraint)
+ * @param goal [in] GCCP goal (NULL = E-04 not applicable)
+ * @param semantic_fn [in] 语义复核回调（NULL = 无后端，fail-closed）
+ * @param semantic_ctx [in] 回调上下文（BORROW）
+ * @param report [out] Verification report (non-NULL, OUT)
+ * @return AIRY_SUCCESS / AIRY_EINVAL
+ *
+ * @ownership report: NONE
+ * @threadsafe yes
+ */
+airy_err_t airy_grad_verify_plan_semantic_g(const airy_task_plan_t *plan,
+                                            const airy_grad_budget_t *budget,
+                                            const airy_gccp_goal_t *goal,
+                                            airy_grad_semantic_fn semantic_fn,
+                                            void *semantic_ctx,
+                                            airy_grad_report_t *report);
+
+/**
  * @brief Differential verification scope (GRAD differential entropy reduction:
  *        verify only Δ_k and its first-order closure).
  *
@@ -231,6 +274,34 @@ airy_err_t airy_grad_verify_scope_g(const airy_task_plan_t *plan,
                                     const char *const *scope_nodes,
                                     size_t scope_count,
                                     airy_grad_report_t *report);
+
+/**
+ * @brief 差分范围验证 + E-04 语义级复核（O-99）。
+ *
+ * airy_grad_verify_scope_g 之上叠加 semantic_fn 复核，语义同
+ * airy_grad_verify_plan_semantic_g（无后端 fail-closed）。
+ *
+ * @param plan [in] Task plan (non-NULL, BORROW)
+ * @param budget [in] Resource budget (NULL = no E-03 constraint)
+ * @param goal [in] GCCP goal (NULL = E-04 not applicable)
+ * @param scope_nodes [in] Changed node ID array (NULL = full verification)
+ * @param scope_count [in] Number of changed nodes
+ * @param semantic_fn [in] 语义复核回调（NULL = 无后端，fail-closed）
+ * @param semantic_ctx [in] 回调上下文（BORROW）
+ * @param report [out] Verification report (non-NULL, OUT)
+ * @return AIRY_SUCCESS / AIRY_EINVAL / AIRY_ENOMEM
+ *
+ * @ownership report: NONE
+ * @threadsafe yes
+ */
+airy_err_t airy_grad_verify_scope_semantic_g(const airy_task_plan_t *plan,
+                                             const airy_grad_budget_t *budget,
+                                             const airy_gccp_goal_t *goal,
+                                             const char *const *scope_nodes,
+                                             size_t scope_count,
+                                             airy_grad_semantic_fn semantic_fn,
+                                             void *semantic_ctx,
+                                             airy_grad_report_t *report);
 
 /**
  * @brief Human-readable error-code description.

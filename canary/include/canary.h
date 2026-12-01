@@ -128,6 +128,38 @@ int canary_ks_hit(canary_t *c, uint64_t now_ms);
 /* CLI 通道：立即熔断并持久化哨兵文件（重启后仍生效），单向 */
 int canary_ks_cli(canary_t *c);
 
+/* ---- C1 影子评估（O-100：策略即工件）------------------------------------
+ * 宿主接线基线与候选策略函数；SHADOW 态下对真实流量并行求值并累计对比
+ * 指标（样本/一致/失配/错误）。未接线即旁路，不改变既有状态机语义。 */
+
+/* 单次策略求值：返回 0 成功并写 *decision（0/1）；非 0 记为评估错误。 */
+typedef int (*canary_shadow_fn)(void *user, const void *input, size_t input_len,
+                                int *decision);
+
+/* C1→C2 门禁：至少 1000 样本且失配率 ≤0.5%（ppm 5000）。 */
+#define CANARY_SHADOW_MIN_SAMPLES 1000ull
+#define CANARY_SHADOW_MAX_MISMATCH_PPM 5000u
+/* canary_to_canary 在影子评估未达标时的返回码。 */
+#define CANARY_SHADOW_EVAL_FAIL (-3)
+
+typedef struct {
+    uint64_t samples;      /* 已评估样本数 */
+    uint64_t agree;        /* 基线与候选一致数 */
+    uint64_t mismatch;     /* 不一致数 */
+    uint64_t errors;       /* 求值错误数 */
+    uint32_t mismatch_ppm; /* 失配率（百万分比），samples=0 时为 0 */
+} canary_shadow_metrics_t;
+
+/* 接线影子策略（须在并发使用前调用；NULL 表示旁路对应侧）。 */
+void canary_shadow_policy(canary_t *c, canary_shadow_fn baseline,
+                          canary_shadow_fn candidate, void *user);
+
+/* 影子评估：仅 SHADOW 态执行；返回 1 已评估，0 旁路，-1 输入非法。 */
+int canary_shadow_eval(canary_t *c, const void *input, size_t input_len);
+
+/* 读取对比指标快照。 */
+int canary_shadow_metrics(const canary_t *c, canary_shadow_metrics_t *out);
+
 /* 观测面 */
 canary_state_t canary_state(const canary_t *c);
 uint32_t canary_permille(const canary_t *c);

@@ -33,6 +33,15 @@ struct canary_s {
     char module[CANARY_NAME_MAX];
     char overlay[CANARY_PATH_MAX]; /* <root>/local/evolve/<module> */
     char sentry[CANARY_PATH_MAX];  /* CLI 通道哨兵文件 */
+
+    /* O-100 影子评估：基线与候选策略挂载点（并发前设置）及对比计数。 */
+    canary_shadow_fn shadow_baseline;
+    canary_shadow_fn shadow_candidate;
+    void *shadow_user;
+    atomic_ullong shadow_samples;
+    atomic_ullong shadow_agree;
+    atomic_ullong shadow_mismatch;
+    atomic_ullong shadow_errors;
 };
 
 /* manifest 路径：内联私有状态文件 */

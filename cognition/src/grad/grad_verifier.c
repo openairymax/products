@@ -713,6 +713,54 @@ static void grad_check_guard(const airy_task_plan_t *plan, const airy_gccp_goal_
     report->guard_state = fail ? AIRY_GRAD_GUARD_FAIL : AIRY_GRAD_GUARD_PASS;
 }
 
+/**
+ * @brief E-04 语义级复核（O-99）。
+ *
+ * 确定性 purpose-drift 仅做关键词重叠，无法识别同义/上下位漂移。此路径
+ * 对每个 invariant_guard 节点调用注入的模型/嵌入相似度回调：
+ *   - 返回 1：语义一致（PASS）
+ *   - 返回 0：语义漂移（FAIL）
+ *   - 返回 -1 或回调为 NULL（无后端）：fail-closed，按漂移处理并计入
+ *     n_degraded，绝不因缺少证据放行。
+ */
+static void grad_check_guard_semantic(const airy_task_plan_t *plan,
+                                      const airy_gccp_goal_t *goal,
+                                      airy_grad_semantic_fn semantic_fn,
+                                      void *semantic_ctx,
+                                      airy_grad_report_t *report)
+{
+    if (!goal || !goal->goal_endpoint || report->invariant_guards == 0)
+        return;
+
+    int judged = 0;
+    int fail = 0;
+    for (size_t i = 0; i < plan->task_plan_node_count; i++) {
+        airy_task_node_t *node = plan->task_plan_nodes[i];
+        if (!node || !node->task_node_invariant_guard)
+            continue;
+        judged++;
+        int verdict = -1;
+        if (semantic_fn)
+            verdict = semantic_fn(semantic_ctx, goal, plan, node->task_node_id);
+        if (verdict < 0) {
+            /* 无后端/未知：fail-closed */
+            report->n_degraded++;
+            fail = 1;
+        } else if (verdict == 0) {
+            fail = 1;
+        }
+        if (fail) {
+            if (report->affected_node[0] == '\0')
+                snprintf(report->affected_node, sizeof(report->affected_node), "%s",
+                         node->task_node_id ? node->task_node_id : "?");
+            report->errors |= AIRY_GRAD_ERR_BIT(AIRY_GRAD_E04_GUARD_DRIFT);
+            break;
+        }
+    }
+    if (judged > 0)
+        report->guard_state = fail ? AIRY_GRAD_GUARD_FAIL : AIRY_GRAD_GUARD_PASS;
+}
+
 airy_grad_error_t grad_err_rank(uint32_t errors)
 {
     if (errors & AIRY_GRAD_ERR_BIT(AIRY_GRAD_E02_DEADLOCK))
@@ -840,6 +888,42 @@ airy_err_t airy_grad_verify_scope(const airy_task_plan_t *plan, const airy_grad_
                                   airy_grad_report_t *report)
 {
     return airy_grad_verify_scope_g(plan, budget, NULL, scope_nodes, scope_count, report);
+}
+
+airy_err_t airy_grad_verify_plan_semantic_g(const airy_task_plan_t *plan,
+                                            const airy_grad_budget_t *budget,
+                                            const airy_gccp_goal_t *goal,
+                                            airy_grad_semantic_fn semantic_fn,
+                                            void *semantic_ctx,
+                                            airy_grad_report_t *report)
+{
+    if (!plan || !report)
+        return AIRY_EINVAL;
+    airy_err_t rc = grad_verify_impl(plan, budget, goal, NULL, 0, report);
+    if (rc != AIRY_SUCCESS)
+        return rc;
+    grad_check_guard_semantic(plan, goal, semantic_fn, semantic_ctx, report);
+    report->error = grad_err_rank(report->errors);
+    return AIRY_SUCCESS;
+}
+
+airy_err_t airy_grad_verify_scope_semantic_g(const airy_task_plan_t *plan,
+                                             const airy_grad_budget_t *budget,
+                                             const airy_gccp_goal_t *goal,
+                                             const char *const *scope_nodes,
+                                             size_t scope_count,
+                                             airy_grad_semantic_fn semantic_fn,
+                                             void *semantic_ctx,
+                                             airy_grad_report_t *report)
+{
+    if (!plan || !report)
+        return AIRY_EINVAL;
+    airy_err_t rc = grad_verify_impl(plan, budget, goal, scope_nodes, scope_count, report);
+    if (rc != AIRY_SUCCESS)
+        return rc;
+    grad_check_guard_semantic(plan, goal, semantic_fn, semantic_ctx, report);
+    report->error = grad_err_rank(report->errors);
+    return AIRY_SUCCESS;
 }
 
 const char *airy_grad_error_str(airy_grad_error_t err)
