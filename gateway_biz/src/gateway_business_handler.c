@@ -279,8 +279,19 @@ char *gateway_business_handle(void *request, void *user_data)
         gw_cap_emit(cap->cap_key, "ok", NULL);
         switch (cap->kind) {
         case GW_CAP_KIND_AGENT_RUN:
-            resp = (strcmp(cap->method, "run") == 0) ? handle_agent_run(root, ctx)
-                                                     : handle_agent_cancel(root, ctx);
+            /* manifest 在 agent_run kind 下登记 run/run_stream/cancel 三个
+             * 方法；「非 run 即 cancel」会把 run_stream 误派成 cancel。
+             * 显式白名单分派，其余登记方法在 JSON-RPC 面显式拒绝
+             * （run_stream 仅由 SSE 端点承载），保持 fail-closed。 */
+            if (strcmp(cap->method, "run") == 0) {
+                resp = handle_agent_run(root, ctx);
+            } else if (strcmp(cap->method, "cancel") == 0) {
+                resp = handle_agent_cancel(root, ctx);
+            } else {
+                gw_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
+                resp = jsonrpc_error(-32601, "Method not carried over JSON-RPC",
+                                     cJSON_GetObjectItem(root, "id"));
+            }
             break;
         case GW_CAP_KIND_TASK_SUBMIT:
             /* 流式分支由 SSE 端点（/api/v1/agent/run/stream）直接下发帧，
