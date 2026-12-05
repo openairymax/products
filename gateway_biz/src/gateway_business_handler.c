@@ -294,12 +294,29 @@ char *gateway_business_handle(void *request, void *user_data)
             }
             break;
         case GW_CAP_KIND_TASK_SUBMIT:
-            /* 流式分支由 SSE 端点（/api/v1/agent/run/stream）直接下发帧，
-             * 不走业务分派；此处只承载同步 task.submit。 */
-            resp = handle_task_submit(root, ctx);
+            /* manifest 在 task_submit kind 下登记 submit/submit_stream 两个
+             * 方法；流式分支由 SSE 端点（/api/v1/agent/run/stream）直接下发
+             * 帧，不走业务分派。此前 submit_stream 落到 handle_task_submit
+             * 被改写成同步 task_submit 执行——客户端请求流式却拿到同步
+             * 结果。显式白名单分派，其余登记方法在 JSON-RPC 面显式拒绝。 */
+            if (strcmp(cap->method, "submit") == 0) {
+                resp = handle_task_submit(root, ctx);
+            } else {
+                gw_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
+                resp = jsonrpc_error(-32601, "Method not carried over JSON-RPC",
+                                     cJSON_GetObjectItem(root, "id"));
+            }
             break;
         case GW_CAP_KIND_LLM_LIST:
-            resp = handle_llm_list_models(root, ctx);
+            /* kind 只应登记在 list_models 上（slots_get 曾被标成 llm_list，
+             * 恒被转发成 list_models——返回的是别的 method 的数据）。按
+             * method 白名单分派，kind/method 错配显式拒绝。 */
+            if (strcmp(cap->method, "list_models") == 0) {
+                resp = handle_llm_list_models(root, ctx);
+            } else {
+                gw_cap_emit(cap->cap_key, "deny", "method not dispatched under kind");
+                resp = jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
+            }
             break;
         case GW_CAP_KIND_MEM:
             resp = handle_mem_call(root);
