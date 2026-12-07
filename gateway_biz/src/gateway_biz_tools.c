@@ -16,11 +16,18 @@
 #include "gateway_business_handler.h"
 #include "gateway_biz_internal.h"
 
+#include "platform.h"
 #include "syscalls.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* 开机/重启时 supervisor 并行拉起 gateway_d 与 tool_d，gateway 先起会
+ * 在 tool_d 监听 socket 之前拉目录；有限次退避重试覆盖该窗口，
+ * 避免 MCP 工具目录永久为空（tools 全部 404）。 */
+#define GW_TOOL_CATALOG_ATTEMPTS 16
+#define GW_TOOL_CATALOG_INTERVAL_MS 250
 
 /**
  * @brief 从 tool_d 拉取内置工具目录并注册到 gateway MCP server。
@@ -33,7 +40,17 @@ int gw_biz_mcp_register_tools(gw_mcp_server_t *mcp, void *user_data)
 
     /* 架构约束 2026-08-25 "必须走 syscall": tool.list_tools 经 SYS_SVC_CALL 派发 */
     char *resp = NULL;
-    airy_err_t rc = airy_sys_svc_call("tool", "list_tools", "{}", GW_TOOL_TIMEOUT_MS, &resp);
+    airy_err_t rc = AIRY_ERR_UNKNOWN;
+    for (int attempt = 0; attempt < GW_TOOL_CATALOG_ATTEMPTS; attempt++) {
+        resp = NULL;
+        rc = airy_sys_svc_call("tool", "list_tools", "{}", GW_TOOL_TIMEOUT_MS, &resp);
+        if (rc == AIRY_SUCCESS && resp)
+            break;
+        AIRY_FREE(resp);
+        resp = NULL;
+        if (attempt + 1 < GW_TOOL_CATALOG_ATTEMPTS)
+            airy_sleep_ms(GW_TOOL_CATALOG_INTERVAL_MS);
+    }
     if (rc != AIRY_SUCCESS || !resp) {
         AIRY_LOG_WARN("gateway: tool.list_tools unreachable, MCP tool catalog empty");
         return -1;
