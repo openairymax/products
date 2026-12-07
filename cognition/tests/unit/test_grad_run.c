@@ -254,6 +254,7 @@ void test_run_fb(void)
     TEST_CHECK(oc.final_plan == NULL, "fallback plan must be dropped");
     TEST_CHECK(f.a_calls == 0, "model A must not be called");
     TEST_CHECK(f.b_calls == 1, "model B must arbitrate once");
+    free_plan(seed);
     TEST_PASS("fallback 产物申报 fail_closed");
 }
 

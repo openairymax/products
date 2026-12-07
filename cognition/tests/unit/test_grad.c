@@ -91,6 +91,10 @@ void free_plan(airy_task_plan_t *plan)
         AIRY_FREE(n->task_node_id);
         AIRY_FREE(n->task_node_goal);
         AIRY_FREE(n->task_node_agent_role);
+        /* C-12 节点由 s2 计划产出：handler 名与 JSON 参数包都是 strdup，
+         * 与生产 airy_task_plan_free 一致地回收；runtime output 不归节点所有。 */
+        AIRY_FREE(n->task_node_handler_name);
+        AIRY_FREE(n->task_node_params);
         if (n->task_node_depends_on) {
             for (size_t j = 0; j < n->task_node_depends_count; j++)
                 AIRY_FREE(n->task_node_depends_on[j]);
