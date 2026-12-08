@@ -97,22 +97,22 @@ typedef struct {
     unsigned long seq;            /* per-category counter (legacy fallback) */
     unsigned long long gseq;      /* sort key 2: ledger-wide write order */
     char *json;                   /* compact event JSON (OWNER) */
-} hall_evt_t;
+} gw_hall_evt_t;
 
 typedef struct {
-    hall_evt_t *items;
+    gw_hall_evt_t *items;
     size_t count;
     size_t cap;
-} hall_evt_list_t;
+} gw_hall_evt_list_t;
 
-static int hall_evt_reserve(hall_evt_list_t *l, size_t extra)
+static int gw_hall_evt_reserve(gw_hall_evt_list_t *l, size_t extra)
 {
     if (l->count + extra <= l->cap)
         return 0;
     size_t ncap = l->cap ? l->cap * 2 : 64;
     while (ncap < l->count + extra)
         ncap *= 2;
-    hall_evt_t *ni = (hall_evt_t *)AIRY_REALLOC(l->items, ncap * sizeof(*ni));
+    gw_hall_evt_t *ni = (gw_hall_evt_t *)AIRY_REALLOC(l->items, ncap * sizeof(*ni));
     if (!ni)
         return -1;
     l->items = ni;
@@ -120,14 +120,14 @@ static int hall_evt_reserve(hall_evt_list_t *l, size_t extra)
     return 0;
 }
 
-static void hall_evt_push(hall_evt_list_t *l, const char *ts_utc, unsigned long seq,
+static void gw_hall_evt_push(gw_hall_evt_list_t *l, const char *ts_utc, unsigned long seq,
                              unsigned long long gseq, char *json)
 {
-    if (hall_evt_reserve(l, 1) != 0) {
+    if (gw_hall_evt_reserve(l, 1) != 0) {
         AIRY_FREE(json);
         return;
     }
-    hall_evt_t *e = &l->items[l->count++];
+    gw_hall_evt_t *e = &l->items[l->count++];
     AIRY_STRNCPY_TERM(e->ts_utc, ts_utc ? ts_utc : "", sizeof(e->ts_utc));
     e->seq = seq;
     e->gseq = gseq;
@@ -138,7 +138,7 @@ static void hall_evt_push(hall_evt_list_t *l, const char *ts_utc, unsigned long 
  * the only key that orders events written into different category
  * directories within the same millisecond. Legacy files without gseq fall
  * back to their per-directory seq (still correct within one category). */
-static int hall_evt_before(const hall_evt_t *a, const hall_evt_t *b)
+static int gw_hall_evt_before(const gw_hall_evt_t *a, const gw_hall_evt_t *b)
 {
     int c = strcmp(a->ts_utc, b->ts_utc);
     if (c != 0)
@@ -149,12 +149,12 @@ static int hall_evt_before(const hall_evt_t *a, const hall_evt_t *b)
 }
 
 /* insertion sort by (ts_utc, gseq) — hall event counts are small (KBs) */
-static void hall_evt_sort(hall_evt_list_t *l)
+static void gw_hall_evt_sort(gw_hall_evt_list_t *l)
 {
     for (size_t i = 1; i < l->count; i++) {
-        hall_evt_t key = l->items[i];
+        gw_hall_evt_t key = l->items[i];
         size_t j = i;
-        while (j > 0 && hall_evt_before(&key, &l->items[j - 1]))
+        while (j > 0 && gw_hall_evt_before(&key, &l->items[j - 1]))
             j--;
         if (j != i) {
             for (size_t k = i; k > j; k--)
@@ -164,7 +164,7 @@ static void hall_evt_sort(hall_evt_list_t *l)
     }
 }
 
-static void hall_evt_free_all(hall_evt_list_t *l)
+static void gw_hall_evt_free_all(gw_hall_evt_list_t *l)
 {
     for (size_t i = 0; i < l->count; i++)
         AIRY_FREE(l->items[i].json);
@@ -176,10 +176,10 @@ static void hall_evt_free_all(hall_evt_list_t *l)
 
 /* Scan one hall file: parse its name + build the event. Returns 0 when the
  * file contributed an event, -1 otherwise (skipped). */
-static int hall_collect_file(const char *path, const char *name, hall_evt_list_t *out)
+static int hall_collect_file(const char *path, const char *name, gw_hall_evt_list_t *out)
 {
-    hall_evt_parts_t parts;
-    if (hall_evt_parse(name, &parts) != 0)
+    gw_hall_evt_parts_t parts;
+    if (gw_hall_evt_parse(name, &parts) != 0)
         return -1;
     char ts_utc[HALL_EVT_TS_LEN];
     size_t tlen = parts.ts_utc_len;
@@ -188,13 +188,13 @@ static int hall_collect_file(const char *path, const char *name, hall_evt_list_t
     AIRY_MEMCPY(ts_utc, parts.ts_utc, tlen);
     ts_utc[tlen] = '\0';
 
-    char *json = hall_evt_flat_file(path);
+    char *json = gw_hall_evt_flat_file(path);
     if (!json)
         return -1;
     /* gseq lives in the file header; the flatten step puts it ahead of
      * `content`, so the ledger-wide write counter is available without a
      * second parse. */
-    hall_evt_push(out, ts_utc, hall_evt_seq(name), hall_evt_gseq_of(json), json);
+    gw_hall_evt_push(out, ts_utc, gw_hall_evt_seq(name), gw_hall_evt_gseq_of(json), json);
     return 0;
 }
 
@@ -206,7 +206,7 @@ static int hall_collect_file(const char *path, const char *name, hall_evt_list_t
 typedef struct {
     int depth;
     const char *tf, *kf, *cf;
-    hall_evt_list_t *out;
+    gw_hall_evt_list_t *out;
 } hall_walk_ctx_t;
 
 static void hall_walk_visit(const char *dir, const char *name, const char *sub, void *ud)
@@ -227,7 +227,7 @@ static void hall_walk_visit(const char *dir, const char *name, const char *sub, 
 }
 
 static void hall_walk(const char *dir, int depth, const char *tenant_filter,
-                         const char *task_filter, const char *cat_filter, hall_evt_list_t *out)
+                         const char *task_filter, const char *cat_filter, gw_hall_evt_list_t *out)
 {
     hall_walk_ctx_t x = { depth, tenant_filter, task_filter, cat_filter, out };
     gw_hall_dir_walk(dir, hall_walk_visit, &x);
@@ -267,15 +267,15 @@ static void hall_board_fill(cJSON *entries)
     char root[GW_HALL_PATH_MAX];
     hall_root(root, sizeof(root));
 
-    hall_evt_list_t evts = {0};
+    gw_hall_evt_list_t evts = {0};
     hall_walk(root, 0, NULL, NULL, NULL, &evts);
-    hall_evt_sort(&evts);
+    gw_hall_evt_sort(&evts);
 
     for (size_t i = 0; i < evts.count; i++) {
         cJSON *e = cJSON_Parse(evts.items[i].json);
         if (!e)
             continue;
-        /* 事件在 hall.* 出口已由 hall_evt_flat_file 摊平：task_id 与
+        /* 事件在 hall.* 出口已由 gw_hall_evt_flat_file 摊平：task_id 与
          * content 都在顶层，没有 "file" 信封（replay/stream 同形态）。 */
         const cJSON *content = cJSON_GetObjectItem(e, "content");
         const cJSON *tid = cJSON_GetObjectItem(e, "task_id");
@@ -348,7 +348,7 @@ static void hall_board_fill(cJSON *entries)
                                   cJSON_CreateNumber(strcmp(state, "running") == 0 ? 0 : 1));
         cJSON_Delete(e);
     }
-    hall_evt_free_all(&evts);
+    gw_hall_evt_free_all(&evts);
 }
 
 static char *hall_board(const gateway_dispatch_ctx_t *ctx, const cJSON *id)
@@ -475,8 +475,8 @@ static char *hall_tasks(const cJSON *params, const cJSON *id)
                     while ((f = readdir(fd)) != NULL) {
                         if (f->d_name[0] == '.')
                             continue;
-                        hall_evt_parts_t parts;
-                        if (hall_evt_parse(f->d_name, &parts) != 0)
+                        gw_hall_evt_parts_t parts;
+                        if (gw_hall_evt_parse(f->d_name, &parts) != 0)
                             continue;
                         /* find or create the task entry */
                         size_t idx = nt;
@@ -580,9 +580,9 @@ static char *hall_replay(const cJSON *params, const cJSON *id)
     char root[GW_HALL_PATH_MAX];
     hall_root(root, sizeof(root));
 
-    hall_evt_list_t evts = {0};
+    gw_hall_evt_list_t evts = {0};
     hall_walk(root, 0, NULL, task_id, category, &evts);
-    hall_evt_sort(&evts);
+    gw_hall_evt_sort(&evts);
 
     cJSON *arr = cJSON_CreateArray();
     for (size_t i = 0; i < evts.count; i++) {
@@ -592,7 +592,7 @@ static char *hall_replay(const cJSON *params, const cJSON *id)
         }
     }
     size_t total = evts.count;
-    hall_evt_free_all(&evts);
+    gw_hall_evt_free_all(&evts);
 
     cJSON *result = cJSON_CreateObject();
     cJSON_AddStringToObject(result, "task_id", task_id);
@@ -617,9 +617,9 @@ static char *hall_stream(const cJSON *params, const cJSON *id)
     char root[GW_HALL_PATH_MAX];
     hall_root(root, sizeof(root));
 
-    hall_evt_list_t evts = {0};
+    gw_hall_evt_list_t evts = {0};
     hall_walk(root, 0, NULL, NULL, NULL, &evts);
-    hall_evt_sort(&evts);
+    gw_hall_evt_sort(&evts);
 
     size_t take = evts.count < limit ? evts.count : limit;
     size_t start = evts.count - take; /* newest `limit` entries */
@@ -631,7 +631,7 @@ static char *hall_stream(const cJSON *params, const cJSON *id)
             cJSON_AddItemToArray(arr, e);
     }
     size_t total = evts.count;
-    hall_evt_free_all(&evts);
+    gw_hall_evt_free_all(&evts);
 
     cJSON *result = cJSON_CreateObject();
     cJSON_AddItemToObject(result, "events", arr);
