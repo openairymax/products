@@ -615,6 +615,7 @@ int safety_guard_check_permission_ex(safety_guard_context_t *ctx,
 
     airy_mtx_lock(&ctx->lock);
     bool stopped = ctx->emergency_stopped;
+    bool snap_ok = true;
     size_t match_count = 0;
     guard_entry_t *snapshot = NULL;
     if (!stopped) {
@@ -632,13 +633,22 @@ int safety_guard_check_permission_ex(safety_guard_context_t *ctx,
                 }
             } else {
                 match_count = 0;
+                snap_ok = false;
             }
         }
     }
     airy_mtx_unlock(&ctx->lock);
 
-    if (stopped || match_count == 0) {
+    if (stopped) {
         AIRY_FREE(snapshot);
+        return 0;
+    }
+    if (match_count == 0) {
+        /* 无匹配守卫即无本地判据：携带显式授权（上游策略已裁定）的调用放行，
+         * 其余一律拒绝，保持无规则时的 fail-closed 默认；快照分配失败按拒绝
+         * 处理，不因资源不足放宽。 */
+        AIRY_FREE(snapshot);
+        *allowed = snap_ok && (flags & SAFETY_EVENT_FLAG_AUTHORIZED) != 0u;
         return 0;
     }
 
