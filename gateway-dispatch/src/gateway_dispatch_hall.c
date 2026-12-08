@@ -178,8 +178,8 @@ static void gw_hall_evt_free_all(gw_hall_evt_list_t *l)
  * file contributed an event, -1 otherwise (skipped). */
 static int hall_collect_file(const char *path, const char *name, gw_hall_evt_list_t *out)
 {
-    gw_hall_evt_parts_t parts;
-    if (gw_hall_evt_parse(name, &parts) != 0)
+    hall_evt_parts_t parts;
+    if (hall_evt_parse(name, &parts) != 0)
         return -1;
     char ts_utc[HALL_EVT_TS_LEN];
     size_t tlen = parts.ts_utc_len;
@@ -188,13 +188,13 @@ static int hall_collect_file(const char *path, const char *name, gw_hall_evt_lis
     AIRY_MEMCPY(ts_utc, parts.ts_utc, tlen);
     ts_utc[tlen] = '\0';
 
-    char *json = gw_hall_evt_flat_file(path);
+    char *json = hall_evt_flat_file(path);
     if (!json)
         return -1;
     /* gseq lives in the file header; the flatten step puts it ahead of
      * `content`, so the ledger-wide write counter is available without a
      * second parse. */
-    gw_hall_evt_push(out, ts_utc, gw_hall_evt_seq(name), gw_hall_evt_gseq_of(json), json);
+    gw_hall_evt_push(out, ts_utc, hall_evt_seq(name), hall_evt_gseq_of(json), json);
     return 0;
 }
 
@@ -275,7 +275,7 @@ static void hall_board_fill(cJSON *entries)
         cJSON *e = cJSON_Parse(evts.items[i].json);
         if (!e)
             continue;
-        /* 事件在 hall.* 出口已由 gw_hall_evt_flat_file 摊平：task_id 与
+        /* 事件在 hall.* 出口已由 hall_evt_flat_file 摊平：task_id 与
          * content 都在顶层，没有 "file" 信封（replay/stream 同形态）。 */
         const cJSON *content = cJSON_GetObjectItem(e, "content");
         const cJSON *tid = cJSON_GetObjectItem(e, "task_id");
@@ -475,8 +475,8 @@ static char *hall_tasks(const cJSON *params, const cJSON *id)
                     while ((f = readdir(fd)) != NULL) {
                         if (f->d_name[0] == '.')
                             continue;
-                        gw_hall_evt_parts_t parts;
-                        if (gw_hall_evt_parse(f->d_name, &parts) != 0)
+                        hall_evt_parts_t parts;
+                        if (hall_evt_parse(f->d_name, &parts) != 0)
                             continue;
                         /* find or create the task entry */
                         size_t idx = nt;
