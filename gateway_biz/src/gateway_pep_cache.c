@@ -353,6 +353,7 @@ static void *epoch_watch_main(void *arg)
         char buf[2048];
         size_t used = 0;
         int idle = 0;
+        int discard = 0;
         for (;;) {
             struct pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
             int pr = poll(&pfd, 1, 5000);
@@ -366,12 +367,36 @@ static void *epoch_watch_main(void *arg)
             }
             if (!(pfd.revents & POLLIN))
                 continue;
+            /* 缓冲已满且没有帧分隔：单帧超过 2 KiB。继续 recv 的请求长度
+             * 为 0，recv(0) 返回 0 会直接 break 并触发重连风暴。丢弃当前
+             * 半帧、进入丢弃态，等下一个 \n\n 重新对齐。 */
+            if (used >= sizeof(buf) - 1) {
+                used = 0;
+                buf[0] = '\0';
+                discard = 1;
+            }
             ssize_t n = recv(fd, buf + used, sizeof(buf) - used - 1, 0);
             if (n <= 0)
                 break;
             used += (size_t)n;
             buf[used] = '\0';
             idle = 0;
+
+            if (discard) {
+                char *sep = strstr(buf, "\n\n");
+                if (!sep) {
+                    used = 0;
+                    buf[0] = '\0';
+                    continue;
+                }
+                size_t tail = used - (size_t)(sep + 2 - buf);
+                __builtin_memmove(buf, sep + 2, tail);
+                used = tail;
+                buf[used] = '\0';
+                discard = 0;
+                if (used == 0)
+                    continue;
+            }
 
             /* 逐帧消费（SSE 帧分隔：\n\n；取最后 "data:" 行） */
             size_t start = 0;
