@@ -50,11 +50,12 @@ functional when a policy module is absent.
 Unlike the developer surface in [`sdk/`](../sdk) — which is a pure leaf
 aggregation — `products/` mixes three aggregation styles on purpose:
 
-- **submodule leaves** (`memoryrovol`, `cupolas`) — each is an independent
-  repository pinned to an exact commit.
-- **directly-tracked policy modules** (`lang_gateway`, `cognition`) — modules
-  whose source is managed by this repository itself, with no independent leaf
-  repository yet.
+- **submodule leaf** (`memoryrovol`) — a closed-source repository pinned to an
+  exact commit and never fetched implicitly.
+- **directly-tracked policy modules** (`cupolas`, `lang_gateway`, `cognition`)
+  — modules whose source is managed by this repository itself. `cupolas` was
+  absorbed from its former leaf repository with its history preserved; the
+  other two have no independent leaf repository yet.
 - **directly-tracked embedded product pieces** (`gateway_biz`) — assembled only
   by `gateway_d` at build time; when absent the daemon is not mounted and no
   stub is generated.
@@ -65,7 +66,8 @@ aggregation — `products/` mixes three aggregation styles on purpose:
 products/                       # this management repository (AGPL v3 + Apache 2.0)
 ├── memoryrovol/                # git submodule → openairymax/memoryrovol  (CLOSED-SOURCE)
 │                               #   Commercial L3/L4 memory provider (SPHARX EULA)
-├── cupolas/                    # git submodule → openairymax/cupolas
+├── cupolas/                    # directly-tracked security dome (absorbed from its
+│                               #   former leaf repo, history preserved)
 │                               #   Security dome + dynamic policy engine (PDP)
 ├── lang_gateway/               # directly-tracked policy module (no leaf repo yet)
 │                               #   Inference language gateway (provider-facing)
@@ -76,7 +78,7 @@ products/                       # this management repository (AGPL v3 + Apache 2
 ├── canary/                     # directly-tracked product piece (evolution face)
 │                               #   Canary self-evolution gate: state machine, blast
 │                               #   radius guard, overlay manifest, kill switch
-├── .gitmodules                 # submodule wiring (2 entries)
+├── .gitmodules                 # submodule wiring (1 entry: memoryrovol)
 ├── .gitignore                  # whitelist: files + submodule mount points
 ├── LICENSE                     # AGPL v3 + Apache 2.0 (management repo only)
 ├── NOTICE                      # copyright, trademarks, third-party notices
@@ -89,7 +91,7 @@ products/                       # this management repository (AGPL v3 + Apache 2
 | Module | Kind | Location | License | Description |
 |--------|------|----------|---------|-------------|
 | **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0 (proprietary) | Commercial closed-source memory provider implementing the L3 (Structure) and L4 (Pattern) memory layers. |
-| **cupolas** | submodule | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). |
+| **cupolas** | direct | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). Tracked in-tree; its former leaf repository was absorbed with history preserved. |
 | **lang_gateway** | direct | `lang_gateway/` | AGPL v3 + Apache 2.0 | Inference language gateway (`airy_lang_gateway`) — canonicalizes natural-language input and routes it to the right model. |
 | **cognition** | direct | `cognition/` | AGPL v3 + Apache 2.0 | Cognitive strategy payloads (`airy_cognition_strategy`) — dispatch, planning, coordination, review and intent strategies injected into the daemons. |
 | **gateway_biz** | direct (embedded) | `gateway_biz/` | AGPL v3 + Apache 2.0 | Gateway business handler (`airy_gateway_biz`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
@@ -306,11 +308,11 @@ runtime transparently fall back to the open-source L1/L2 built-in provider
 
 - **This management repository**: `main` only. All release tags are cut on
   `main`.
-- **Leaf repositories** (`memoryrovol`, `cupolas`): their integration branch is
-  `dev/hubs-01`; `main` is the release snapshot. Submodules are pinned to
-  exact commits so that every checkout of this repository is reproducible.
-- **Directly-tracked modules** (`lang_gateway`, `cognition`): versioned in
-  lock-step with this repository.
+- **Leaf repository** (`memoryrovol`): its integration branch is
+  `dev/hubs-01`; `main` is the release snapshot. The submodule is pinned to an
+  exact commit so that every checkout of this repository is reproducible.
+- **Directly-tracked modules** (`cupolas`, `lang_gateway`, `cognition`):
+  versioned in lock-step with this repository.
 
 ## License
 

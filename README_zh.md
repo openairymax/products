@@ -37,10 +37,11 @@ protocols · tools），而策略形态的模块位于本仓，并通过稳定�
 
 与 [`sdk/`](../sdk) —— 纯叶子聚合 —— 不同，`products/` 有意混合三种聚合形态：
 
-- **submodule 叶子**（`memoryrovol`、`cupolas`）—— 各自是独立仓库，固定到精确
-  commit。
-- **直接追踪的策略模块**（`lang_gateway`、`cognition`）—— 源码由本仓自身管理
-  的模块，暂无独立叶子仓。
+- **submodule 叶子**（`memoryrovol`）—— 闭源独立仓库，固定到精确 commit，默认
+  不随仓拉取。
+- **直接追踪的策略模块**（`cupolas`、`lang_gateway`、`cognition`）—— 源码由本仓
+  自身管理的模块。`cupolas` 由原独立叶子仓整体吸收并入且保留历史；其余两个暂无
+  独立叶子仓。
 - **直接追踪的嵌入式产品件**（`gateway_biz`）—— 仅由 `gateway_d` 在构建期
   装配，缺席时该 daemon 不挂载，不产生桩实现。
 
@@ -50,7 +51,7 @@ protocols · tools），而策略形态的模块位于本仓，并通过稳定�
 products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 ├── memoryrovol/                # git submodule → openairymax/memoryrovol  (闭源)
 │                               #   商业 L3/L4 记忆提供者（SPHARX EULA）
-├── cupolas/                    # git submodule → openairymax/cupolas
+├── cupolas/                    # 直接追踪的安全穹顶（由原叶子仓吸收并入，保留历史）
 │                               #   安全穹顶 + 动态策略引擎（PDP）
 ├── lang_gateway/               # 直接追踪的策略模块（暂无独立叶子仓）
 │                               #   推理语言网关（厂商面）
@@ -61,7 +62,7 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 ├── canary/                     # 直接追踪的产品件（演化面）
 │                               #   金丝雀自演化门控：五态机 · 爆炸半径守卫 ·
 │                               #   overlay manifest · kill switch 四通道
-├── .gitmodules                 # submodule 配置（2 个条目）
+├── .gitmodules                 # submodule 配置（1 个条目：memoryrovol）
 ├── .gitignore                  # 白名单：文件 + submodule 挂点
 ├── LICENSE                     # AGPL v3 + Apache 2.0（仅限管理仓本身）
 ├── NOTICE                      # 版权声明、商标与第三方组件说明
@@ -74,7 +75,7 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 | 模块 | 形态 | 位置 | 许可证 | 说明 |
 |------|------|------|--------|------|
 | **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0（专有） | 商业闭源记忆提供者，实现 L3（结构层）与 L4（模式层）记忆。 |
-| **cupolas** | submodule | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。 |
+| **cupolas** | 直接追踪 | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。由原叶子仓吸收并入本仓，历史保留。 |
 | **lang_gateway** | 直接追踪 | `lang_gateway/` | AGPL v3 + Apache 2.0 | 推理语言网关（`airy_lang_gateway`）—— 将自然语言输入标准化并路由至合适的模型。 |
 | **cognition** | 直接追踪 | `cognition/` | AGPL v3 + Apache 2.0 | 认知策略载荷（`airy_cognition_strategy`）—— 分发、规划、协调、审查、意图策略，注入 daemon。 |
 | **gateway_biz** | 直接追踪（嵌入式） | `gateway_biz/` | AGPL v3 + Apache 2.0 | 网关业务处理面（`airy_gateway_biz`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
@@ -240,9 +241,9 @@ cmake --build build-agentrt -j
 ## 分支策略
 
 - **本管理仓**：仅 `main` 分支。所有发行 tag 均在 `main` 上切出。
-- **叶子仓**（`memoryrovol`、`cupolas`）：集成分支为 `dev/hubs-01`，`main` 为
-  发行快照。submodule 固定到精确 commit，保证本仓的每次检出均可复现。
-- **直接追踪模块**（`lang_gateway`）：与本仓同步版本化。
+- **叶子仓**（`memoryrovol`）：集成分支为 `dev/hubs-01`，`main` 为发行快照。
+  submodule 固定到精确 commit，保证本仓的每次检出均可复现。
+- **直接追踪模块**（`cupolas`、`lang_gateway`、`cognition`）：与本仓同步版本化。
 
 ## 许可证
 

@@ -1,0 +1,69 @@
+# Cupolas 动态策略引擎（PDP）启动基线。
+# 加载点：<AIRY_HOME>/config/cupolas/policy_baseline.yaml（airy_config_dir()/cupolas）。
+# 语义：进程启动时一次性导入运行集；文件缺席视为未配置，存在但非法则整体
+# 拒绝启用（fail-closed）。未命中任何规则的操作由引擎回退 deny-all，遵循最小权限。
+rules:
+  - id: baseline-allow-read
+    name: 只读类操作放行
+    effect: allow
+    priority: 100
+    subject: "*"
+    action: read
+    resource: "*"
+
+  - id: baseline-allow-list
+    name: 枚举与查询类操作放行
+    effect: allow
+    priority: 100
+    subject: "*"
+    action: list
+    resource: "*"
+
+  - id: baseline-allow-status
+    name: 状态与心跳查询放行
+    effect: allow
+    priority: 100
+    subject: "*"
+    action: status
+    resource: "*"
+
+  - id: baseline-allow-workspace-write
+    name: 工作区内写入放行
+    effect: allow
+    priority: 90
+    subject: "*"
+    action: write
+    resource: "workspace:*"
+
+  - id: baseline-conditional-execute
+    name: 命令执行需显式审批
+    effect: conditional
+    priority: 90
+    subject: "*"
+    action: execute
+    resource: "*"
+    condition: "approval == required"
+
+  - id: baseline-deny-system-write
+    name: 系统命名空间禁止写入
+    effect: deny
+    priority: 1000
+    subject: "*"
+    action: write
+    resource: "system:*"
+
+  - id: baseline-deny-shell-exec
+    name: 禁止 shell 逃逸型执行
+    effect: deny
+    priority: 1000
+    subject: "*"
+    action: "shell.*"
+    resource: "*"
+
+  - id: baseline-deny-credential-read
+    name: 禁止读取凭据密钥
+    effect: deny
+    priority: 1000
+    subject: "*"
+    action: read
+    resource: "credential:*"

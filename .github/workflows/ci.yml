@@ -1,9 +1,10 @@
 name: CI
 
 # products 是产品装配仓：六模块（canary/cognition/cupolas/gateway_biz/
-# lang_gateway/memoryrovol）为 C 产品层，其中 cupolas/memoryrovol 是
-# 子模块、其余直接追踪。模块的编译与测试由 agentrt 主仓构建系统统一
-# 装配执行（release 流水线覆盖），本仓不重复构建。
+# lang_gateway/memoryrovol）为 C 产品层，其中只有 memoryrovol 仍是子模块
+# （atomgit-only、update=none），其余直接追踪——cupolas 已从原叶子仓整体
+# 吸收并入并保留历史。模块的编译与测试由 agentrt 主仓构建系统统一装配
+# 执行（release 流水线覆盖），本仓不重复构建。
 # 流水线体系 L1 仓内快速门禁，1 作业 = 装配完整性失败域：
 #   - 递归子模块按 pin 拉取（pin 指向不可达提交即红，防指针漂移）
 #   - 六模块目录非空 fail-closed（防空装配/误删）
@@ -46,9 +47,11 @@ jobs:
             echo "[OK] $m: $n files"
           done
       - name: gitlink and .gitmodules must agree
+        # cupolas 已由子模块转为直接追踪，不再有 gitlink 条目；仅 memoryrovol
+        # 需要双重校验。该步骤只读 index，不依赖子模块拉取。
         run: |
           rc=0
-          for m in memoryrovol cupolas; do
+          for m in memoryrovol; do
             git ls-files --stage "$m" | grep -q 160000 \
               || { echo "::error::$m not a gitlink entry"; rc=1; }
             grep -q "path = $m" .gitmodules \
