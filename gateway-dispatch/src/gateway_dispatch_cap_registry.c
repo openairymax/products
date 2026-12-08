@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0 */
 
 /**
- * @file gateway_cap_registry.c
+ * @file gateway_dispatch_cap_registry.c
  * @brief 统一能力网关 — 能力注册表与命名空间策略查询面。
  *
  * 0.1.19 起，能力注册表、命名空间归属、超时、wire 前缀与 L2 透传语义
@@ -11,11 +11,11 @@
  * 查询与不变量校验：表外能力一律 fail-closed 拒绝。
  */
 
-#include "gateway_cap_registry.h"
+#include "gateway_dispatch_cap_registry.h"
 
-#include "gateway_policy.h"
+#include "gateway_dispatch_policy.h"
 
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_internal.h"
 
 #include "logging.h"
 #include "airy_memory.h"
@@ -27,10 +27,10 @@
 
 #include "gateway_policy_gen.inc"
 
-_Static_assert(GW_NS_POLICY_N <= GW_NS_POL_MAX,
-               "gateway namespace policy exceeds GW_NS_POL_MAX");
+_Static_assert(GATEWAY_DISPATCH_NS_POLICY_N <= GATEWAY_DISPATCH_NS_POL_MAX,
+               "gateway namespace policy exceeds GATEWAY_DISPATCH_NS_POL_MAX");
 
-const gw_ns_pol_t *gw_ns_pol(const char *ns)
+const gateway_dispatch_ns_pol_t *gateway_dispatch_ns_pol(const char *ns)
 {
     char buf[32];
     size_t n;
@@ -47,43 +47,43 @@ const gw_ns_pol_t *gw_ns_pol(const char *ns)
         if (n == 0)
             return NULL;
     }
-    for (size_t i = 0; i < GW_NS_POLICY_N; ++i) {
-        if (strcmp(buf, GW_NS_POLICY[i].ns) == 0)
-            return &GW_NS_POLICY[i];
+    for (size_t i = 0; i < GATEWAY_DISPATCH_NS_POLICY_N; ++i) {
+        if (strcmp(buf, GATEWAY_DISPATCH_NS_POLICY[i].ns) == 0)
+            return &GATEWAY_DISPATCH_NS_POLICY[i];
     }
     return NULL;
 }
 
-int gw_ns_slot(const gw_ns_pol_t *pol)
+int gateway_dispatch_ns_slot(const gateway_dispatch_ns_pol_t *pol)
 {
     ptrdiff_t idx;
 
     if (!pol)
         return -1;
-    idx = pol - GW_NS_POLICY;
-    if (idx < 0 || (size_t)idx >= GW_NS_POLICY_N)
+    idx = pol - GATEWAY_DISPATCH_NS_POLICY;
+    if (idx < 0 || (size_t)idx >= GATEWAY_DISPATCH_NS_POLICY_N)
         return -1;
     return (int)idx;
 }
 
-int gw_l2_method(const char *method)
+int gateway_dispatch_l2_method(const char *method)
 {
     if (!method)
         return 0;
-    for (size_t i = 0; i < GW_L2_METHODS_N; ++i) {
-        if (strcmp(method, GW_L2_METHODS[i]) == 0)
+    for (size_t i = 0; i < GATEWAY_DISPATCH_L2_METHODS_N; ++i) {
+        if (strcmp(method, GATEWAY_DISPATCH_L2_METHODS[i]) == 0)
             return 1;
     }
     return 0;
 }
 
-const gw_cap_t *gw_cap_find(const char *cap_key)
+const gateway_dispatch_cap_t *gateway_dispatch_cap_find(const char *cap_key)
 {
     if (!cap_key)
         return NULL;
-    for (size_t i = 0; i < GW_CAP_REGISTRY_N; ++i) {
-        if (strcmp(GW_CAP_REGISTRY[i].cap_key, cap_key) == 0)
-            return &GW_CAP_REGISTRY[i];
+    for (size_t i = 0; i < GATEWAY_DISPATCH_CAP_REGISTRY_N; ++i) {
+        if (strcmp(GATEWAY_DISPATCH_CAP_REGISTRY[i].cap_key, cap_key) == 0)
+            return &GATEWAY_DISPATCH_CAP_REGISTRY[i];
     }
     return NULL;
 }
@@ -93,40 +93,40 @@ const gw_cap_t *gw_cap_find(const char *cap_key)
 static int budget_tier_ms(int tier)
 {
     switch (tier) {
-    case GW_TMO_BUDGET_CLIENT:
+    case GATEWAY_DISPATCH_TMO_BUDGET_CLIENT:
         return (int)airy_budget_ms(AIRY_BUDGET_CLIENT);
-    case GW_TMO_BUDGET_SERVER:
+    case GATEWAY_DISPATCH_TMO_BUDGET_SERVER:
         return (int)airy_budget_ms(AIRY_BUDGET_SERVER);
-    case GW_TMO_BUDGET_PROVIDER:
+    case GATEWAY_DISPATCH_TMO_BUDGET_PROVIDER:
         return (int)airy_budget_ms(AIRY_BUDGET_PROVIDER);
-    case GW_TMO_BUDGET_TOOL:
+    case GATEWAY_DISPATCH_TMO_BUDGET_TOOL:
         return (int)airy_budget_ms(AIRY_BUDGET_TOOL);
-    case GW_TMO_BUDGET_TOOL_OUTER:
+    case GATEWAY_DISPATCH_TMO_BUDGET_TOOL_OUTER:
         return (int)airy_budget_outer(airy_budget_ms(AIRY_BUDGET_TOOL));
     default:
-        return GW_TOOL_TIMEOUT_MS;
+        return GATEWAY_DISPATCH_TOOL_TIMEOUT_MS;
     }
 }
 
-int gw_cap_ns_timeout(const char *ns)
+int gateway_dispatch_cap_ns_timeout(const char *ns)
 {
-    const gw_ns_pol_t *pol = gw_ns_pol(ns);
+    const gateway_dispatch_ns_pol_t *pol = gateway_dispatch_ns_pol(ns);
 
     if (!pol)
-        return GW_TOOL_TIMEOUT_MS;
+        return GATEWAY_DISPATCH_TOOL_TIMEOUT_MS;
     return pol->timeout_ms < 0 ? budget_tier_ms(pol->timeout_ms) : pol->timeout_ms;
 }
 
-int gw_cap_version(const char *cap_key)
+int gateway_dispatch_cap_version(const char *cap_key)
 {
-    const gw_cap_t *cap = gw_cap_find(cap_key);
+    const gateway_dispatch_cap_t *cap = gateway_dispatch_cap_find(cap_key);
 
     return cap ? cap->version : -1;
 }
 
-int gw_cap_check_version(const char *cap_key, int req_version)
+int gateway_dispatch_cap_check_version(const char *cap_key, int req_version)
 {
-    const gw_cap_t *cap = gw_cap_find(cap_key);
+    const gateway_dispatch_cap_t *cap = gateway_dispatch_cap_find(cap_key);
 
     if (!cap)
         return -1;
@@ -135,9 +135,9 @@ int gw_cap_check_version(const char *cap_key, int req_version)
     return (req_version == cap->version) ? 0 : 1;
 }
 
-const char *gw_cap_perm_for(const char *cap_key)
+const char *gateway_dispatch_cap_perm_for(const char *cap_key)
 {
-    const gw_cap_t *cap = gw_cap_find(cap_key);
+    const gateway_dispatch_cap_t *cap = gateway_dispatch_cap_find(cap_key);
 
     return cap ? cap->perm : NULL; /* 未声明权限 = 默认放行 */
 }
@@ -149,12 +149,12 @@ const char *gw_cap_perm_for(const char *cap_key)
  *     到 B，即边界漂移，fail-closed）
  * 生成期已完成同一校验；启动期保留本断言作纵深防御。
  * @return 0=通过；非 0=冲突（gateway 启动期据此拒启） */
-int gw_cap_ns_validate(void)
+int gateway_dispatch_cap_ns_validate(void)
 {
     size_t i;
 
-    for (i = 0; i < GW_CAP_REGISTRY_N; ++i) {
-        const gw_cap_t *cap = &GW_CAP_REGISTRY[i];
+    for (i = 0; i < GATEWAY_DISPATCH_CAP_REGISTRY_N; ++i) {
+        const gateway_dispatch_cap_t *cap = &GATEWAY_DISPATCH_CAP_REGISTRY[i];
         const char *dot = strchr(cap->cap_key, '.');
         size_t prefix_len;
         const char *owner = NULL;
@@ -166,10 +166,10 @@ int gw_cap_ns_validate(void)
             return -1;
         }
         prefix_len = (size_t)(dot - cap->cap_key);
-        for (j = 0; j < GW_NS_POLICY_N; ++j) {
-            if (strlen(GW_NS_POLICY[j].ns) == prefix_len &&
-                strncmp(GW_NS_POLICY[j].ns, cap->cap_key, prefix_len) == 0) {
-                owner = GW_NS_POLICY[j].owner;
+        for (j = 0; j < GATEWAY_DISPATCH_NS_POLICY_N; ++j) {
+            if (strlen(GATEWAY_DISPATCH_NS_POLICY[j].ns) == prefix_len &&
+                strncmp(GATEWAY_DISPATCH_NS_POLICY[j].ns, cap->cap_key, prefix_len) == 0) {
+                owner = GATEWAY_DISPATCH_NS_POLICY[j].owner;
                 break;
             }
         }
@@ -179,7 +179,7 @@ int gw_cap_ns_validate(void)
                            (int)prefix_len, cap->cap_key, cap->cap_key);
             return -1;
         }
-        if (cap->kind == GW_CAP_KIND_FWD && strcmp(cap->ns, owner) != 0) {
+        if (cap->kind == GATEWAY_DISPATCH_CAP_KIND_FWD && strcmp(cap->ns, owner) != 0) {
             AIRY_LOG_ERROR("cap registry: cap_key '%s' forwards to '%s' but "
                            "namespace '%.*s' is exclusively owned by '%s'",
                            cap->cap_key, cap->ns, (int)prefix_len,
@@ -190,7 +190,7 @@ int gw_cap_ns_validate(void)
     return 0;
 }
 
-void gw_cap_emit(const char *cap_key, const char *status, const char *detail)
+void gateway_dispatch_cap_emit(const char *cap_key, const char *status, const char *detail)
 {
     if (!cap_key || !status)
         return;

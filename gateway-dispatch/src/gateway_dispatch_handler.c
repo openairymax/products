@@ -3,8 +3,8 @@
 
 // @owner: team-B
 /**
- * @file gateway_business_handler.c
- * @brief Gateway business-request handler: ctx lifecycle + main dispatch +
+ * @file gateway_dispatch_handler.c
+ * @brief Gateway dispatch handler: ctx lifecycle + main dispatch +
  *        protocol entry.
  *
  * SEC-017 compliant: all features are real implementations, no stubs.
@@ -13,21 +13,21 @@
  *
  * Split from the original 2608-line monolith by single responsibility
  * (2026-08-11):
- *   - gateway_biz_forward.c  namespace forwarding (L2 protocol client)
- *   - gateway_biz_agent.c    LLM calls + ReAct tool loop + agent.run
+ *   - gateway_dispatch_forward.c  namespace forwarding (L2 protocol client)
+ *   - gateway_dispatch_agent.c    LLM calls + ReAct tool loop + agent.run
  *                            orchestration (dual-think injection + cancel)
- *   - gateway_biz_backend.c  MCP/OpenAI/A2A protocol backends
- *   - gateway_biz_hall.c     hall.* task board / event stream / chain (in-gateway)
- *   - gateway_cap_registry.c unified capability registry (0.1.6 P1-4: cap_key
+ *   - gateway_dispatch_backend.c  MCP/OpenAI/A2A protocol backends
+ *   - gateway_dispatch_hall.c     hall.* task board / event stream / chain (in-gateway)
+ *   - gateway_dispatch_cap_registry.c unified capability registry (0.1.6 P1-4: cap_key
  *                            single source of truth for external capabilities)
  * This file keeps: ctx lifecycle, JSON-RPC main dispatch, protocol-detection entry.
  */
 
-#include "gateway_business_handler.h"
+#include "gateway_dispatch_handler.h"
 
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_internal.h"
 
-#include "gateway_cap_registry.h"
+#include "gateway_dispatch_cap_registry.h"
 
 #include "gateway_service.h"
 
@@ -56,7 +56,7 @@
  * Windows: daemon IPC 走 TCP 回环（daemon_main.h parse_args 平台分支强制），
  * 端点约定为 "host:port"，主机恒为 127.0.0.1，端口取自 airy_defaults.h
  * 私有端口带 SSoT（唯一权威定义，此处禁止复刻字面量）。 */
-static void gw_resolve_daemon_sock(char *out, size_t out_size, const char *env_name,
+static void resolve_daemon_sock(char *out, size_t out_size, const char *env_name,
                                    const char *sock_name)
 {
     const char *env = getenv(env_name);
@@ -91,45 +91,45 @@ static void gw_resolve_daemon_sock(char *out, size_t out_size, const char *env_n
 #endif
 }
 
-gateway_business_ctx_t *gateway_business_ctx_create(void)
+gateway_dispatch_ctx_t *gateway_dispatch_ctx_create(void)
 {
-    gateway_business_ctx_t *ctx =
-        (gateway_business_ctx_t *)AIRY_CALLOC(1, sizeof(gateway_business_ctx_t));
+    gateway_dispatch_ctx_t *ctx =
+        (gateway_dispatch_ctx_t *)AIRY_CALLOC(1, sizeof(gateway_dispatch_ctx_t));
     if (!ctx)
         return NULL;
 
     /* Each daemon socket: <DAEMON>_SOCK env -> $AIRY_RUNTIME_DIR/<name>.sock ->
      * $AIRY_HOME/run/<name>.sock */
-    gw_resolve_daemon_sock(ctx->llm_sock_path, sizeof(ctx->llm_sock_path), "AIRY_LLM_SOCK",
+    resolve_daemon_sock(ctx->llm_sock_path, sizeof(ctx->llm_sock_path), "AIRY_LLM_SOCK",
                            "llm.sock");
-    gw_resolve_daemon_sock(ctx->tool_sock_path, sizeof(ctx->tool_sock_path), "AIRY_TOOL_SOCK",
+    resolve_daemon_sock(ctx->tool_sock_path, sizeof(ctx->tool_sock_path), "AIRY_TOOL_SOCK",
                            "tool.sock");
-    gw_resolve_daemon_sock(ctx->agent_sock_path, sizeof(ctx->agent_sock_path), "AIRY_AGENT_SOCK",
+    resolve_daemon_sock(ctx->agent_sock_path, sizeof(ctx->agent_sock_path), "AIRY_AGENT_SOCK",
                            "agent.sock");
-    gw_resolve_daemon_sock(ctx->mem_sock_path, sizeof(ctx->mem_sock_path), "AIRY_MEM_SOCK",
+    resolve_daemon_sock(ctx->mem_sock_path, sizeof(ctx->mem_sock_path), "AIRY_MEM_SOCK",
                            "mem.sock");
-    gw_resolve_daemon_sock(ctx->sched_sock_path, sizeof(ctx->sched_sock_path), "AIRY_SCHED_SOCK",
+    resolve_daemon_sock(ctx->sched_sock_path, sizeof(ctx->sched_sock_path), "AIRY_SCHED_SOCK",
                            "sched.sock");
     /* 预算树（0.1.21 C-21）：把本进程实际生效的转发预算打进日志，
      * 使「查配置」与「看运行」不再需要人肉推算。 */
     airy_budget_log("gateway");
-    gw_resolve_daemon_sock(ctx->think_sock_path, sizeof(ctx->think_sock_path), "AIRY_THINK_SOCK",
+    resolve_daemon_sock(ctx->think_sock_path, sizeof(ctx->think_sock_path), "AIRY_THINK_SOCK",
                            "think.sock");
-    gw_resolve_daemon_sock(ctx->a2a_sock_path, sizeof(ctx->a2a_sock_path), "AIRY_A2A_SOCK",
+    resolve_daemon_sock(ctx->a2a_sock_path, sizeof(ctx->a2a_sock_path), "AIRY_A2A_SOCK",
                            "a2a.sock");
-    gw_resolve_daemon_sock(ctx->notify_sock_path, sizeof(ctx->notify_sock_path), "AIRY_NOTIFY_SOCK",
+    resolve_daemon_sock(ctx->notify_sock_path, sizeof(ctx->notify_sock_path), "AIRY_NOTIFY_SOCK",
                            "notify.sock");
-    gw_resolve_daemon_sock(ctx->market_sock_path, sizeof(ctx->market_sock_path), "AIRY_MARKET_SOCK",
+    resolve_daemon_sock(ctx->market_sock_path, sizeof(ctx->market_sock_path), "AIRY_MARKET_SOCK",
                            "market.sock");
-    gw_resolve_daemon_sock(ctx->hook_sock_path, sizeof(ctx->hook_sock_path), "AIRY_HOOK_SOCK",
+    resolve_daemon_sock(ctx->hook_sock_path, sizeof(ctx->hook_sock_path), "AIRY_HOOK_SOCK",
                            "hook.sock");
-    gw_resolve_daemon_sock(ctx->monit_sock_path, sizeof(ctx->monit_sock_path), "AIRY_MONIT_SOCK",
+    resolve_daemon_sock(ctx->monit_sock_path, sizeof(ctx->monit_sock_path), "AIRY_MONIT_SOCK",
                            "monit.sock");
-    gw_resolve_daemon_sock(ctx->channel_sock_path, sizeof(ctx->channel_sock_path),
+    resolve_daemon_sock(ctx->channel_sock_path, sizeof(ctx->channel_sock_path),
                            "AIRY_CHANNEL_SOCK", "channel.sock");
-    gw_resolve_daemon_sock(ctx->cupolas_sock_path, sizeof(ctx->cupolas_sock_path),
+    resolve_daemon_sock(ctx->cupolas_sock_path, sizeof(ctx->cupolas_sock_path),
                            "AIRY_CUPOLAS_SOCK", "cupolas.sock");
-    gw_resolve_daemon_sock(ctx->maths_sock_path, sizeof(ctx->maths_sock_path), "AIRY_MATHS_SOCK",
+    resolve_daemon_sock(ctx->maths_sock_path, sizeof(ctx->maths_sock_path), "AIRY_MATHS_SOCK",
                            "maths.sock");
 
     const char *tcp_env = getenv("AIRY_LLM_TCP_ADDR");
@@ -137,7 +137,7 @@ gateway_business_ctx_t *gateway_business_ctx_create(void)
                       sizeof(ctx->llm_tcp_addr));
     const char *port_env = getenv("AIRY_LLM_TCP_PORT");
     ctx->llm_tcp_port =
-        (port_env && *port_env) ? (uint16_t)atoi(port_env) : GW_LLM_DEFAULT_TCP_PORT;
+        (port_env && *port_env) ? (uint16_t)atoi(port_env) : GATEWAY_DISPATCH_LLM_DEFAULT_TCP_PORT;
 
     /* 默认模型经 svc_model_defaults_resolve() 解析（唯一入口）：env
      * AIRY_AGENT_MODEL > 用户覆盖 $AIRY_CONFIG_DIR/model.yaml > 请求 model。
@@ -149,17 +149,17 @@ gateway_business_ctx_t *gateway_business_ctx_create(void)
 
     /* 架构约束 2026-08-25 "必须走 syscall": 注入微核心服务统一派发钩子，
      * gateway 对 daemon 的所有派发经 airy_sys_svc_call() (SYS_SVC_CALL)
-     * 完成（见 gateway_biz_svcdispatch.c）。 */
-    gw_sys_svc_dispatch_init(ctx);
+     * 完成（见 gateway_dispatch_svcdispatch.c）。 */
+    gateway_dispatch_sys_svc_dispatch_init(ctx);
 
     /* PEP 订阅 airy.cupolas.epoch → 策略热更新
      * 主动失效缓存（<1s 生效）。fail-open：notify_d 不在线仅重连。 */
-    gw_pep_epoch_observe(ctx);
+    gateway_dispatch_pep_epoch_observe(ctx);
 
     return ctx;
 }
 
-int gateway_business_ctx_set_shutdown_cb(gateway_business_ctx_t *ctx, gateway_shutdown_fn_t cb,
+int gateway_dispatch_ctx_set_shutdown_cb(gateway_dispatch_ctx_t *ctx, gateway_dispatch_shutdown_fn_t cb,
                                          void *user_data)
 {
     if (!ctx)
@@ -169,32 +169,32 @@ int gateway_business_ctx_set_shutdown_cb(gateway_business_ctx_t *ctx, gateway_sh
     return AIRY_SUCCESS;
 }
 
-void gateway_business_ctx_destroy(gateway_business_ctx_t *ctx)
+void gateway_dispatch_ctx_destroy(gateway_dispatch_ctx_t *ctx)
 {
     if (!ctx)
         return;
 
-    gw_sys_svc_dispatch_cleanup();
+    gateway_dispatch_sys_svc_dispatch_cleanup();
     AIRY_FREE(ctx);
 }
 
-char *gateway_business_handle(void *request, void *user_data)
+char *gateway_dispatch_handle(void *request, void *user_data)
 {
     const char *req = (const char *)request;
-    gateway_business_ctx_t *ctx = (gateway_business_ctx_t *)user_data;
+    gateway_dispatch_ctx_t *ctx = (gateway_dispatch_ctx_t *)user_data;
     if (!req || !ctx) {
-        return jsonrpc_error(-32600, "Invalid request", NULL);
+        return gateway_dispatch_jsonrpc_error(-32600, "Invalid request", NULL);
     }
 
     cJSON *root = cJSON_Parse(req);
     if (!root) {
-        return jsonrpc_error(-32700, "Parse error", NULL);
+        return gateway_dispatch_jsonrpc_error(-32700, "Parse error", NULL);
     }
 
     cJSON *method = cJSON_GetObjectItem(root, "method");
     if (!cJSON_IsString(method)) {
         cJSON_Delete(root);
-        return jsonrpc_error(-32600, "Invalid Request", NULL);
+        return gateway_dispatch_jsonrpc_error(-32600, "Invalid Request", NULL);
     }
 
     daemon_heapstore_log("gateway_d", 1, method->valuestring, NULL);
@@ -241,13 +241,13 @@ char *gateway_business_handle(void *request, void *user_data)
         }
     } else {
         /* 统一能力网关（0.1.6 P1-4）：cap_key 单一权威源查表分派。
-         * 能力注册表（gateway_cap_registry.h）是外部可调用能力的唯一
+         * 能力注册表（gateway_dispatch_cap_registry.h）是外部可调用能力的唯一
          * 枚举；未登记能力 fail-closed 拒绝（-32601），防止任意方法透传。 */
-        const gw_cap_t *cap = gw_cap_find(method->valuestring);
+        const gateway_dispatch_cap_t *cap = gateway_dispatch_cap_find(method->valuestring);
         if (!cap) {
-            gw_cap_emit(method->valuestring, "deny", "unregistered capability");
+            gateway_dispatch_cap_emit(method->valuestring, "deny", "unregistered capability");
             cJSON *id = cJSON_GetObjectItem(root, "id");
-            resp = jsonrpc_error(-32601, "Method not found", id);
+            resp = gateway_dispatch_jsonrpc_error(-32601, "Method not found", id);
             cJSON_Delete(root);
             return resp;
         }
@@ -256,9 +256,9 @@ char *gateway_business_handle(void *request, void *user_data)
         cJSON *params = cJSON_GetObjectItem(root, "params");
         cJSON *ver = params ? cJSON_GetObjectItem(params, "cap_version") : NULL;
         if (ver && cJSON_IsNumber(ver) && ver->valuedouble > 0 &&
-            gw_cap_check_version(cap->cap_key, (int)ver->valuedouble) != 0) {
-            gw_cap_emit(cap->cap_key, "deny", "contract version mismatch");
-            resp = jsonrpc_error(-32602, "Capability contract version mismatch",
+            gateway_dispatch_cap_check_version(cap->cap_key, (int)ver->valuedouble) != 0) {
+            gateway_dispatch_cap_emit(cap->cap_key, "deny", "contract version mismatch");
+            resp = gateway_dispatch_jsonrpc_error(-32602, "Capability contract version mismatch",
                                  cJSON_GetObjectItem(root, "id"));
             cJSON_Delete(root);
             return resp;
@@ -266,74 +266,74 @@ char *gateway_business_handle(void *request, void *user_data)
         /* SSoT 权限校验（0.1.6 P1-4）：高敏能力需显式 ACL 授权（fail-closed，
          * 未注册规则即拒绝）；未声明权限的能力默认放行（核心链路不变量）。
          * M2-S5：裁定经 PEP 缓存（epoch 失效键），PDP 不可达降级本地 ACL。 */
-        const char *perm = gw_cap_perm_for(cap->cap_key);
-        if (perm && gw_pep_check(ctx, GW_EXTERNAL_AGENT_ID, perm, "execute") != 0) {
-            gw_cap_emit(cap->cap_key, "deny", "permission denied");
+        const char *perm = gateway_dispatch_cap_perm_for(cap->cap_key);
+        if (perm && gateway_dispatch_pep_check(ctx, GATEWAY_DISPATCH_EXTERNAL_AGENT_ID, perm, "execute") != 0) {
+            gateway_dispatch_cap_emit(cap->cap_key, "deny", "permission denied");
             AIRY_LOG_WARN("gateway cap DENY: cap=%s perm=%s (fail-closed)",
                      cap->cap_key, perm);
-            resp = jsonrpc_error(-32603, "Permission denied",
+            resp = gateway_dispatch_jsonrpc_error(-32603, "Permission denied",
                                  cJSON_GetObjectItem(root, "id"));
             cJSON_Delete(root);
             return resp;
         }
-        gw_cap_emit(cap->cap_key, "ok", NULL);
+        gateway_dispatch_cap_emit(cap->cap_key, "ok", NULL);
         switch (cap->kind) {
-        case GW_CAP_KIND_AGENT_RUN:
+        case GATEWAY_DISPATCH_CAP_KIND_AGENT_RUN:
             /* manifest 在 agent_run kind 下登记 run/run_stream/cancel 三个
              * 方法；「非 run 即 cancel」会把 run_stream 误派成 cancel。
              * 显式白名单分派，其余登记方法在 JSON-RPC 面显式拒绝
              * （run_stream 仅由 SSE 端点承载），保持 fail-closed。 */
             if (strcmp(cap->method, "run") == 0) {
-                resp = handle_agent_run(root, ctx);
+                resp = gateway_dispatch_agent_run(root, ctx);
             } else if (strcmp(cap->method, "cancel") == 0) {
-                resp = handle_agent_cancel(root, ctx);
+                resp = gateway_dispatch_agent_cancel(root, ctx);
             } else {
-                gw_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
-                resp = jsonrpc_error(-32601, "Method not carried over JSON-RPC",
+                gateway_dispatch_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
+                resp = gateway_dispatch_jsonrpc_error(-32601, "Method not carried over JSON-RPC",
                                      cJSON_GetObjectItem(root, "id"));
             }
             break;
-        case GW_CAP_KIND_TASK_SUBMIT:
+        case GATEWAY_DISPATCH_CAP_KIND_TASK_SUBMIT:
             /* manifest 在 task_submit kind 下登记 submit/submit_stream 两个
              * 方法；流式分支由 SSE 端点（/api/v1/agent/run/stream）直接下发
-             * 帧，不走业务分派。此前 submit_stream 落到 handle_task_submit
+             * 帧，不走业务分派。此前 submit_stream 落到 gateway_dispatch_task_submit
              * 被改写成同步 task_submit 执行——客户端请求流式却拿到同步
              * 结果。显式白名单分派，其余登记方法在 JSON-RPC 面显式拒绝。 */
             if (strcmp(cap->method, "submit") == 0) {
-                resp = handle_task_submit(root, ctx);
+                resp = gateway_dispatch_task_submit(root, ctx);
             } else {
-                gw_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
-                resp = jsonrpc_error(-32601, "Method not carried over JSON-RPC",
+                gateway_dispatch_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
+                resp = gateway_dispatch_jsonrpc_error(-32601, "Method not carried over JSON-RPC",
                                      cJSON_GetObjectItem(root, "id"));
             }
             break;
-        case GW_CAP_KIND_LLM_LIST:
+        case GATEWAY_DISPATCH_CAP_KIND_LLM_LIST:
             /* kind 只应登记在 list_models 上（slots_get 曾被标成 llm_list，
              * 恒被转发成 list_models——返回的是别的 method 的数据）。按
              * method 白名单分派，kind/method 错配显式拒绝。 */
             if (strcmp(cap->method, "list_models") == 0) {
-                resp = handle_llm_list_models(root, ctx);
+                resp = gateway_dispatch_llm_list_models(root, ctx);
             } else {
-                gw_cap_emit(cap->cap_key, "deny", "method not dispatched under kind");
-                resp = jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
+                gateway_dispatch_cap_emit(cap->cap_key, "deny", "method not dispatched under kind");
+                resp = gateway_dispatch_jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
             }
             break;
-        case GW_CAP_KIND_MEM:
-            resp = handle_mem_call(root);
+        case GATEWAY_DISPATCH_CAP_KIND_MEM:
+            resp = gateway_dispatch_mem_call(root);
             break;
-        case GW_CAP_KIND_TOOL_APPROVE:
-            resp = handle_tool_approval_call(root, ctx, cap->method);
+        case GATEWAY_DISPATCH_CAP_KIND_TOOL_APPROVE:
+            resp = gateway_dispatch_tool_approval_call(root, ctx, cap->method);
             break;
-        case GW_CAP_KIND_HALL:
-            resp = handle_hall_call(root, ctx);
+        case GATEWAY_DISPATCH_CAP_KIND_HALL:
+            resp = gateway_dispatch_hall_call(root, ctx);
             break;
-        case GW_CAP_KIND_FWD: {
-            gw_ns_forward_rule_t rule = {cap->ns, gw_cap_ns_timeout(cap->ns), cap->method};
-            resp = handle_ns_forward(root, &rule);
+        case GATEWAY_DISPATCH_CAP_KIND_FWD: {
+            gateway_dispatch_ns_forward_rule_t rule = {cap->ns, gateway_dispatch_cap_ns_timeout(cap->ns), cap->method};
+            resp = gateway_dispatch_ns_forward(root, &rule);
             break;
         }
         default:
-            resp = jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
+            resp = gateway_dispatch_jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
             break;
         }
     }
@@ -385,13 +385,13 @@ static int is_a2a_jsonrpc_method(const char *method)
 
 /* O-69：gateway 自身的 status/health 查询接入生产 RPC 方法表。
  * 方法名 health_check / get_stats（与 gateway_d/.manifest 的 methods 一致）。
- * 由 gateway_protocol_entry 在 JSON-RPC 检测阶段拦截，避免落入业务能力
+ * 由 gateway_dispatch_protocol_entry 在 JSON-RPC 检测阶段拦截，避免落入业务能力
  * 注册表后被 fail-closed 成 -32601。 */
-static char *gw_l0_status(const char *method, void *service, const cJSON *id)
+static char *l0_status(const char *method, void *service, const cJSON *id)
 {
     gateway_service_t svc = (gateway_service_t)service;
     if (!svc)
-        return jsonrpc_error(-32603, "gateway service unavailable", id);
+        return gateway_dispatch_jsonrpc_error(-32603, "gateway service unavailable", id);
 
     cJSON *result = cJSON_CreateObject();
     if (!result)
@@ -405,7 +405,7 @@ static char *gw_l0_status(const char *method, void *service, const cJSON *id)
         airy_svc_stats_t stats;
         if (gateway_service_get_stats(svc, &stats) != AIRY_SUCCESS) {
             cJSON_Delete(result);
-            return jsonrpc_error(-32603, "gateway stats unavailable", id);
+            return gateway_dispatch_jsonrpc_error(-32603, "gateway stats unavailable", id);
         }
         cJSON_AddNumberToObject(result, "request_count", (double)stats.request_count);
         cJSON_AddNumberToObject(result, "success_count", (double)stats.success_count);
@@ -438,11 +438,11 @@ static char *gw_l0_status(const char *method, void *service, const cJSON *id)
     return resp;
 }
 
-char *gateway_protocol_entry(void *request, void *user_data)
+char *gateway_dispatch_protocol_entry(void *request, void *user_data)
 {
-    const gateway_entry_ctx_t *ectx = (const gateway_entry_ctx_t *)user_data;
-    if (!request || !ectx || !ectx->biz_ctx || !ectx->router) {
-        return jsonrpc_error(-32600, "Invalid request", NULL);
+    const gateway_dispatch_entry_ctx_t *ectx = (const gateway_dispatch_entry_ctx_t *)user_data;
+    if (!request || !ectx || !ectx->dispatch_ctx || !ectx->router) {
+        return gateway_dispatch_jsonrpc_error(-32600, "Invalid request", NULL);
     }
 
     /* HTTP transport wraps non-JSON-RPC bodies in gateway_http_request_t to
@@ -478,12 +478,12 @@ char *gateway_protocol_entry(void *request, void *user_data)
                 /* O-69：gateway 自身 status/health 走生产 RPC 方法表。 */
                 if (strcmp(m->valuestring, "health_check") == 0 ||
                     strcmp(m->valuestring, "get_stats") == 0) {
-                    char *resp = gw_l0_status(m->valuestring, ectx->service,
+                    char *resp = l0_status(m->valuestring, ectx->service,
                                               cJSON_GetObjectItem(root, "id"));
                     cJSON_Delete(root);
                     if (resp)
                         return resp;
-                    return jsonrpc_error(-32603, "gateway status query failed", NULL);
+                    return gateway_dispatch_jsonrpc_error(-32603, "gateway status query failed", NULL);
                 }
                 if (is_mcp_jsonrpc_method(m->valuestring)) {
                     proto = GW_PROTO_DETECT_MCP;
@@ -503,10 +503,10 @@ char *gateway_protocol_entry(void *request, void *user_data)
         if (rc != 0 || !resp) {
             char msg[256];
             snprintf(msg, sizeof(msg), "Protocol handler failed: proto=%d rc=%d", (int)proto, rc);
-            return jsonrpc_error(-32603, msg, NULL);
+            return gateway_dispatch_jsonrpc_error(-32603, msg, NULL);
         }
         return resp;
     }
 
-    return gateway_business_handle((void *)body, ectx->biz_ctx);
+    return gateway_dispatch_handle((void *)body, ectx->dispatch_ctx);
 }

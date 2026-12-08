@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0 */
 
 /**
- * @file gateway_cap_registry.h
+ * @file gateway_dispatch_cap_registry.h
  * @brief 统一能力网关 — 能力注册表（cap_key 单一权威源，0.1.6 P1-4）。
  *
  * gateway 对外暴露的全部能力（<ns>.<method>）由 gateway/.manifest 单一
@@ -16,8 +16,8 @@
  * cap_key 一律 fail-closed 拒绝（-32601），保证"只暴露已声明能力"。
  */
 
-#ifndef AIRY_RT_DAEMON_GATEWAY_CAP_REGISTRY_H
-#define AIRY_RT_DAEMON_GATEWAY_CAP_REGISTRY_H
+#ifndef AIRY_RT_DAEMON_GATEWAY_DISPATCH_CAP_REGISTRY_H
+#define AIRY_RT_DAEMON_GATEWAY_DISPATCH_CAP_REGISTRY_H
 
 #include <stddef.h>
 
@@ -27,31 +27,31 @@ extern "C" {
 
 /* 能力处理方式 */
 typedef enum {
-    GW_CAP_KIND_FWD = 0,       /* 命名空间转发：airy_sys_svc_call(ns, method) */
-    GW_CAP_KIND_MEM,           /* mem.* 特殊处理（AIRY_GATEWAY_MEM_PUBLIC 门控） */
-    GW_CAP_KIND_LLM_LIST,      /* llm.list_models 特殊处理（附 default 信息） */
-    GW_CAP_KIND_TOOL_APPROVE,  /* tool.pending / tool.approve 审批特殊处理 */
-    GW_CAP_KIND_HALL,          /* hall.* 网关内实现（任务看板/事件流/决策链） */
-    GW_CAP_KIND_AGENT_RUN,     /* agent.run / agent.cancel 网关内编排 */
-    GW_CAP_KIND_TASK_SUBMIT,   /* task.submit 统一任务入口（C-15，网关内编排） */
-} gw_cap_kind_t;
+    GATEWAY_DISPATCH_CAP_KIND_FWD = 0,       /* 命名空间转发：airy_sys_svc_call(ns, method) */
+    GATEWAY_DISPATCH_CAP_KIND_MEM,           /* mem.* 特殊处理（AIRY_GATEWAY_MEM_PUBLIC 门控） */
+    GATEWAY_DISPATCH_CAP_KIND_LLM_LIST,      /* llm.list_models 特殊处理（附 default 信息） */
+    GATEWAY_DISPATCH_CAP_KIND_TOOL_APPROVE,  /* tool.pending / tool.approve 审批特殊处理 */
+    GATEWAY_DISPATCH_CAP_KIND_HALL,          /* hall.* 网关内实现（任务看板/事件流/决策链） */
+    GATEWAY_DISPATCH_CAP_KIND_AGENT_RUN,     /* agent.run / agent.cancel 网关内编排 */
+    GATEWAY_DISPATCH_CAP_KIND_TASK_SUBMIT,   /* task.submit 统一任务入口（C-15，网关内编排） */
+} gateway_dispatch_cap_kind_t;
 
 /* 能力注册项（0.1.19：由 gateway/.manifest 构建期生成） */
 typedef struct {
     const char *cap_key;  /* 单一权威键："<ns>.<method>" */
     const char *ns;       /* 目标 daemon 命名空间 */
     const char *method;   /* L2 方法名（转发/处理的目标方法） */
-    gw_cap_kind_t kind;   /* 处理方式 */
+    gateway_dispatch_cap_kind_t kind;   /* 处理方式 */
     int version;          /* 契约版本（默认 1） */
     const char *perm;     /* 所需权限；NULL = 默认放行 */
-} gw_cap_t;
+} gateway_dispatch_cap_t;
 
 /**
  * @brief 按 cap_key 查找能力注册项（SSoT 存在性校验核心）。
  * @param cap_key 如 "llm.complete"
  * @return 注册项指针；未登记返回 NULL（调用方 fail-closed 拒绝）
  */
-const gw_cap_t *gw_cap_find(const char *cap_key);
+const gateway_dispatch_cap_t *gateway_dispatch_cap_find(const char *cap_key);
 
 /**
  * @brief namespace 独占性门禁（边界契约执行机制）。
@@ -62,15 +62,15 @@ const gw_cap_t *gw_cap_find(const char *cap_key);
  * gateway 启动期调用，冲突 fail-closed 拒启（边界从约定变启动期断言）。
  * @return 0=通过；非 0=存在冲突（日志输出冲突条目）
  */
-int gw_cap_ns_validate(void);
+int gateway_dispatch_cap_ns_validate(void);
 
 /**
- * @brief 按命名空间取转发超时（ms；未知命名空间返回 GW_TOOL_TIMEOUT_MS）。
+ * @brief 按命名空间取转发超时（ms；未知命名空间返回 GATEWAY_DISPATCH_TOOL_TIMEOUT_MS）。
  *
  * 策略表按 0.1.21 C-21 只声明预算层（"budget:<tier>"），毫秒值在调用时
  * 由预算树解析，与 llm_d/tool_d 共用同一真值源。
  */
-int gw_cap_ns_timeout(const char *ns);
+int gateway_dispatch_cap_ns_timeout(const char *ns);
 
 /**
  * @brief 能力契约版本（0.1.6 P1-4 SSoT 契约版本校验维度）。
@@ -78,7 +78,7 @@ int gw_cap_ns_timeout(const char *ns);
  * @return 契约版本号；未登记能力返回 -1。未显式标注版本的能力
  *         取 manifest defaults.version（当前为 1）。
  */
-int gw_cap_version(const char *cap_key);
+int gateway_dispatch_cap_version(const char *cap_key);
 
 /**
  * @brief 契约版本比对（SSoT 校验）：调用方声明版本 vs 注册表版本。
@@ -86,7 +86,7 @@ int gw_cap_version(const char *cap_key);
  * @param req_version 调用方声明版本（<=0 视为未声明，仅做存在性检查）
  * @return 0=通过（版本匹配或未声明）；1=版本不匹配；-1=能力未登记
  */
-int gw_cap_check_version(const char *cap_key, int req_version);
+int gateway_dispatch_cap_check_version(const char *cap_key, int req_version);
 
 /**
  * @brief 能力所需权限（0.1.6 P1-4 SSoT 权限校验维度）。
@@ -99,7 +99,7 @@ int gw_cap_check_version(const char *cap_key, int req_version);
  * @param cap_key 能力键
  * @return 所需权限名；NULL=无需额外权限。未登记能力返回 NULL。
  */
-const char *gw_cap_perm_for(const char *cap_key);
+const char *gateway_dispatch_cap_perm_for(const char *cap_key);
 
 /**
  * @brief 能力调用事件埋点（事件流单一真相源）：网关每受理一个能力调用
@@ -108,10 +108,10 @@ const char *gw_cap_perm_for(const char *cap_key);
  * @param status  "ok" / "deny"（未登记/白名单外） / "fail"（服务不可达）
  * @param detail  可选附加 JSON 内容（NULL 可）
  */
-void gw_cap_emit(const char *cap_key, const char *status, const char *detail);
+void gateway_dispatch_cap_emit(const char *cap_key, const char *status, const char *detail);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* AIRY_RT_DAEMON_GATEWAY_CAP_REGISTRY_H */
+#endif /* AIRY_RT_DAEMON_GATEWAY_DISPATCH_CAP_REGISTRY_H */

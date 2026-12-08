@@ -1,6 +1,6 @@
 name: CI
 
-# products 是产品装配仓：六模块（canary/cognition/cupolas/gateway_biz/
+# products 是产品装配仓：六模块（canary/cognition/cupolas/gateway-dispatch/
 # lang_gateway/memoryrovol）为 C 产品层，其中只有 memoryrovol 仍是子模块
 # （atomgit-only、update=none），其余直接追踪——cupolas 已从原叶子仓整体
 # 吸收并入并保留历史。模块的编译与测试由 agentrt 主仓构建系统统一装配
@@ -41,7 +41,7 @@ jobs:
         # 下子模块目录为空属部署事实，显式豁免；镜像补齐后移回检查列表。
         # gitlink/.gitmodules 一致性仍覆盖它（纯 index 校验，不依赖拉取）。
         run: |
-          for m in canary cognition cupolas gateway_biz lang_gateway; do
+          for m in canary cognition cupolas gateway-dispatch lang_gateway; do
             n=$(find "$m" -type f ! -path '*/.git/*' | wc -l)
             [ "$n" -gt 0 ] || { echo "::error::$m is empty"; exit 1; }
             echo "[OK] $m: $n files"
@@ -60,7 +60,7 @@ jobs:
           exit $rc
       - name: C source surface must exist (fail-closed)
         run: |
-          for m in canary cognition gateway_biz lang_gateway cupolas; do
+          for m in canary cognition gateway-dispatch lang_gateway cupolas; do
             ls "$m"/*.c "$m"/*.h >/dev/null 2>&1 \
               || find "$m" -name '*.c' -o -name '*.h' | grep -q . \
               || { echo "::error::$m has no C sources"; exit 1; }

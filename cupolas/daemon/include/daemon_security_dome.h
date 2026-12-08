@@ -51,7 +51,7 @@ airy_err_t daemon_dome_init(const char *daemon_name);
  * 与 daemon_dome_init() 相同初始化本地必需的 sanitizer/workbench/audit
  * 与 daemon_security（PDP 不可达时的 fallback ACL），但**跳过本地
  * vault / entitlements / network_security**——这些由 PDP（cupolas_d）
- * 集中持有，PEP 经 RPC 转发访问（gateway cap 注册表 GW_CAP_KIND_FWD）。
+ * 集中持有，PEP 经 RPC 转发访问（gateway 能力注册表 GATEWAY_DISPATCH_CAP_KIND_FWD）。
  *
  * @param daemon_name 守护进程名（如 "gateway_d"），用于审计日志
  * @return AIRY_SUCCESS 成功；失败返回错误码（已记录日志）

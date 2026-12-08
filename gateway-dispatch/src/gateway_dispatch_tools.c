@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
 /**
- * @file gateway_biz_tools.c
+ * @file gateway_dispatch_tools.c
  * @brief Gateway MCP 工具目录注册域。
  *
  * 内置工具目录的唯一权威在 tool_d（registry + service_builtin.c 注册，
  * list_tools 输出 input_schema）；gateway 不再本地硬编码任何工具 schema，
  * 启动时经 tool.list_tools 拉取目录并注册到 MCP server（exec_fn 仍为
- * gw_biz_tool_exec，工具执行经 tool_d.execute_tool）。工具新增/参数变更
+ * gateway_dispatch_tool_exec，工具执行经 tool_d.execute_tool）。工具新增/参数变更
  * 只需改 tool_d，gateway 零改动。
  */
 
 #include "gateway_mcp_server.h"
-#include "gateway_business_handler.h"
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_handler.h"
+#include "gateway_dispatch_internal.h"
 
 #include "platform.h"
 #include "syscalls.h"
@@ -26,14 +26,14 @@
 /* 开机/重启时 supervisor 并行拉起 gateway_d 与 tool_d，gateway 先起会
  * 在 tool_d 监听 socket 之前拉目录；有限次退避重试覆盖该窗口，
  * 避免 MCP 工具目录永久为空（tools 全部 404）。 */
-#define GW_TOOL_CATALOG_ATTEMPTS 16
-#define GW_TOOL_CATALOG_INTERVAL_MS 250
+#define GATEWAY_DISPATCH_TOOL_CATALOG_ATTEMPTS 16
+#define GATEWAY_DISPATCH_TOOL_CATALOG_INTERVAL_MS 250
 
 /**
  * @brief 从 tool_d 拉取内置工具目录并注册到 gateway MCP server。
  * @return 注册失败数（0 = 全部成功）；tool_d 不可达时返回 -1（调用方告警）。
  */
-int gw_biz_mcp_register_tools(gw_mcp_server_t *mcp, void *user_data)
+int gateway_dispatch_mcp_register_tools(gw_mcp_server_t *mcp, void *user_data)
 {
     if (!mcp)
         return -1;
@@ -41,15 +41,15 @@ int gw_biz_mcp_register_tools(gw_mcp_server_t *mcp, void *user_data)
     /* 架构约束 2026-08-25 "必须走 syscall": tool.list_tools 经 SYS_SVC_CALL 派发 */
     char *resp = NULL;
     airy_err_t rc = AIRY_ERR_UNKNOWN;
-    for (int attempt = 0; attempt < GW_TOOL_CATALOG_ATTEMPTS; attempt++) {
+    for (int attempt = 0; attempt < GATEWAY_DISPATCH_TOOL_CATALOG_ATTEMPTS; attempt++) {
         resp = NULL;
-        rc = airy_sys_svc_call("tool", "list_tools", "{}", GW_TOOL_TIMEOUT_MS, &resp);
+        rc = airy_sys_svc_call("tool", "list_tools", "{}", GATEWAY_DISPATCH_TOOL_TIMEOUT_MS, &resp);
         if (rc == AIRY_SUCCESS && resp)
             break;
         AIRY_FREE(resp);
         resp = NULL;
-        if (attempt + 1 < GW_TOOL_CATALOG_ATTEMPTS)
-            airy_sleep_ms(GW_TOOL_CATALOG_INTERVAL_MS);
+        if (attempt + 1 < GATEWAY_DISPATCH_TOOL_CATALOG_ATTEMPTS)
+            airy_sleep_ms(GATEWAY_DISPATCH_TOOL_CATALOG_INTERVAL_MS);
     }
     if (rc != AIRY_SUCCESS || !resp) {
         AIRY_LOG_WARN("gateway: tool.list_tools unreachable, MCP tool catalog empty");
@@ -96,7 +96,7 @@ int gw_biz_mcp_register_tools(gw_mcp_server_t *mcp, void *user_data)
             int rrc = gw_mcp_server_register_tool(
                 mcp, name->valuestring,
                 cJSON_IsString(desc) && desc->valuestring ? desc->valuestring : "",
-                schema_str, gw_biz_tool_exec, user_data);
+                schema_str, gateway_dispatch_tool_exec, user_data);
             AIRY_FREE(schema_str);
             if (rrc != 0) {
                 AIRY_LOG_WARN("gateway: failed to register tool '%s' (rc=%d)",

@@ -11,11 +11,11 @@
 | `cupolas` | submodule（非本仓追踪） | 安全穹顶 + 策略决策点（PDP） |
 | `lang_gateway` | 本仓直接追踪 | 推理语言网关 |
 | `cognition` | 本仓直接追踪 | 认知策略载荷 |
-| `gateway_biz` | 本仓直接追踪（嵌入式产品件） | 网关业务面，仅由 `gateway_d` 装配 |
+| `gateway-dispatch` | 本仓直接追踪（嵌入式产品件） | 网关派发面，仅由 `gateway_d` 装配 |
 | `canary` | 本仓直接追踪（机制核） | 金丝雀自演化门控，由 `cupolas` 经挂载点接线 |
 
 三种聚合形态是**有意设计**，不是历史遗留：闭源与独立演进件用 submodule 钉住
-确切提交，尚无独立叶子仓的直接追踪，`gateway_biz` 只作为 `gateway_d` 的编译期
+确切提交，尚无独立叶子仓的直接追踪，`gateway-dispatch` 只作为 `gateway_d` 的编译期
 装配件存在（缺席即不挂载守护进程，绝不生成桩）。
 
 ## 1. 提交前检查
@@ -35,11 +35,11 @@ ctest --test-dir <external-build-dir> --output-on-failure
 | `cognition` | `ctest`（dispatch / plan / coord / review / grad / intent） |
 | `cupolas` | `ctest`（core / error-code 一致性 / PEP 初始化） |
 | `lang_gateway` | `ctest`（`lang_gateway_tests`） |
-| `gateway_biz` | 无独立 `tests/`，由宿主 `gateway_d/tests` 链接 `airy_gateway_biz` 覆盖 |
+| `gateway-dispatch` | 无独立 `tests/`，由宿主 `gateway_d/tests` 链接 `airy_gateway_dispatch` 覆盖 |
 | `canary` | `ctest`（`canary_unit`：哈希 / 准入 / 门禁 / 状态流 / 回滚 / kill switch / 驻留 / 采样） |
 | `memoryrovol` | 不接收外部源码贡献，见 §2 |
 
-`gateway_biz` 缺席时 `gateway_d` 不挂载业务面，因此其回归必须在
+`gateway-dispatch` 缺席时 `gateway_d` 不挂载派发面，因此其回归必须在
 `gateway_d` 的测试树中随宿主一起验证。
 
 ## 2. 闭源产品（memoryrovol）
@@ -56,7 +56,7 @@ submodule 以 `update = none` 装配，取得源码不等于取得授权；商�
 
 ## 4. 许可与署名
 
-`cupolas`、`lang_gateway`、`cognition`、`gateway_biz`、`canary` 与本管理仓同为
+`cupolas`、`lang_gateway`、`cognition`、`gateway-dispatch`、`canary` 与本管理仓同为
 **AGPL-3.0-or-later OR Apache-2.0** 双许可。每个源文件必须保留 SPDX 头；每个
 提交必须包含 `Signed-off-by:`（DCO）。`memoryrovol` 不受此许可覆盖。
 
@@ -87,7 +87,7 @@ submodule 以 `update = none` 装配，取得源码不等于取得授权；商�
 
 允许的偏差须在 README 写明理由，目前只有三类：顶层工具目录
 （`scripts/` `tools/` `docs/`）、独立守护进程目录（`daemon/`）、
-按域分层的测试子树（如 `tests/grad/`）。`gateway_biz` 无 `tests/`
+按域分层的测试子树（如 `tests/grad/`）。`gateway-dispatch` 无 `tests/`
 属第四类，理由见 §1。
 
 骨架的存在意义是**降低判断成本**：任何人进入陌生产品目录，看一眼就知道

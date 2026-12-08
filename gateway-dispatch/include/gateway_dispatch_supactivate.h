@@ -3,7 +3,7 @@
 
 /* @owner: team-B */
 /**
- * @file gateway_biz_supactivate.h
+ * @file gateway_dispatch_supactivate.h
  * @brief 按需激活单向通知（0.1.18 §12.13 B13 / V13.2）。
  *
  * gateway 南向转发不可达（daemon 未在运行）时，向 supervisor_d 控制口单向
@@ -12,8 +12,8 @@
  * 重试责任在客户端（项目禁盲重试哲学）。
  */
 
-#ifndef AIRY_RT_GATEWAY_BIZ_SUPACTIVATE_H
-#define AIRY_RT_GATEWAY_BIZ_SUPACTIVATE_H
+#ifndef AIRY_RT_GATEWAY_DISPATCH_SUPACTIVATE_H
+#define AIRY_RT_GATEWAY_DISPATCH_SUPACTIVATE_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,10 +26,10 @@ extern "C" {
  * supervisor 侧幂等（pid 有效直接返回）且不绕过退避；传输失败或 supervisor
  * 拒绝（未登记/spawn 失败）仅记日志，不向调用方报错。限频由调用方持有。
  */
-void gw_sup_notify_activate(const char *daemon);
+void gateway_dispatch_sup_notify_activate(const char *daemon);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* AIRY_RT_GATEWAY_BIZ_SUPACTIVATE_H */
+#endif /* AIRY_RT_GATEWAY_DISPATCH_SUPACTIVATE_H */

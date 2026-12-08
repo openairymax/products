@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
 /**
- * @file gateway_pep_cache.c
+ * @file gateway_dispatch_pep_cache.c
  * @brief Gateway PEP 裁定缓存实现。
  *
  * 缓存键：(agent, tool, action) 三元组（FNV-1a 哈希 + 逐字段比对）。
@@ -13,7 +13,7 @@
  * 请求的缓存命中路径）。
  */
 
-#include "gateway_pep_cache.h"
+#include "gateway_dispatch_pep_cache.h"
 
 #include "gateway_aipc_client.h" /* southbound A-IPC unified client face */
 #include "airy_memory.h"
@@ -35,28 +35,28 @@
 #include <unistd.h>
 #endif
 
-#define GW_PEP_MAX 256
-#define GW_PEP_RPC_TIMEOUT_MS 5000
-#define GW_PEP_AGENT_LEN 64
-#define GW_PEP_TOOL_LEN 64
-#define GW_PEP_ACTION_LEN 32
+#define GATEWAY_DISPATCH_PEP_MAX 256
+#define GATEWAY_DISPATCH_PEP_RPC_TIMEOUT_MS 5000
+#define GATEWAY_DISPATCH_PEP_AGENT_LEN 64
+#define GATEWAY_DISPATCH_PEP_TOOL_LEN 64
+#define GATEWAY_DISPATCH_PEP_ACTION_LEN 32
 
 /* 0.1.19 §3.6 D7: epoch 订阅线程重连退避 + 失败日志窗口聚合参数 */
-#define GW_PEP_BK_BASE_MS 200u
-#define GW_PEP_BK_CAP_MS 5000u
-#define GW_PEP_AGG_WIN_SEC 60u
+#define GATEWAY_DISPATCH_PEP_BK_BASE_MS 200u
+#define GATEWAY_DISPATCH_PEP_BK_CAP_MS 5000u
+#define GATEWAY_DISPATCH_PEP_AGG_WIN_SEC 60u
 
 typedef struct {
     uint32_t hash;
     uint64_t epoch;
     int allowed; /* 0=allow, -1=deny */
     int used;
-    char agent[GW_PEP_AGENT_LEN];
-    char tool[GW_PEP_TOOL_LEN];
-    char action[GW_PEP_ACTION_LEN];
-} gw_pep_entry_t;
+    char agent[GATEWAY_DISPATCH_PEP_AGENT_LEN];
+    char tool[GATEWAY_DISPATCH_PEP_TOOL_LEN];
+    char action[GATEWAY_DISPATCH_PEP_ACTION_LEN];
+} pep_entry_t;
 
-static gw_pep_entry_t s_pep[GW_PEP_MAX];
+static pep_entry_t s_pep[GATEWAY_DISPATCH_PEP_MAX];
 static uint64_t s_epoch;
 static airy_mtx_t s_lock;
 static int s_inited;
@@ -94,7 +94,7 @@ static void unlock_pep(void)
     airy_mtx_unlock(&s_lock);
 }
 
-void gw_pep_init(void)
+void gateway_dispatch_pep_init(void)
 {
     if (s_inited)
         return;
@@ -117,8 +117,8 @@ static int fallback_acl(const char *agent, const char *tool, const char *action)
 /* 锁内查找命中条目（epoch 一致），返回索引；未命中返回 -1 */
 static int lookup_locked(uint32_t h, const char *a, const char *t, const char *ac)
 {
-    for (size_t i = 0; i < GW_PEP_MAX; i++) {
-        const gw_pep_entry_t *e = &s_pep[i];
+    for (size_t i = 0; i < GATEWAY_DISPATCH_PEP_MAX; i++) {
+        const pep_entry_t *e = &s_pep[i];
         if (!e->used || e->hash != h)
             continue;
         if (strcmp(e->agent, a) != 0 || strcmp(e->tool, t) != 0 ||
@@ -134,11 +134,11 @@ static int lookup_locked(uint32_t h, const char *a, const char *t, const char *a
 /* 锁内存储（线性探测找空槽；满则整体清空后存首槽） */
 static void store_locked(uint32_t h, const char *a, const char *t, const char *ac, int allowed)
 {
-    size_t slot = h % GW_PEP_MAX;
-    for (size_t i = 0; i < GW_PEP_MAX; i++) {
-        size_t idx = (slot + i) % GW_PEP_MAX;
+    size_t slot = h % GATEWAY_DISPATCH_PEP_MAX;
+    for (size_t i = 0; i < GATEWAY_DISPATCH_PEP_MAX; i++) {
+        size_t idx = (slot + i) % GATEWAY_DISPATCH_PEP_MAX;
         if (!s_pep[idx].used) {
-            gw_pep_entry_t *e = &s_pep[idx];
+            pep_entry_t *e = &s_pep[idx];
             __builtin_memset(e, 0, sizeof(*e));
             e->hash = h;
             e->epoch = s_epoch;
@@ -152,7 +152,7 @@ static void store_locked(uint32_t h, const char *a, const char *t, const char *a
     }
     /* 缓存满：整体失效重来（epoch 已对齐，极端情况可接受） */
     __builtin_memset(s_pep, 0, sizeof(s_pep));
-    gw_pep_entry_t *e = &s_pep[0];
+    pep_entry_t *e = &s_pep[0];
     e->hash = h;
     e->epoch = s_epoch;
     e->allowed = allowed;
@@ -163,7 +163,7 @@ static void store_locked(uint32_t h, const char *a, const char *t, const char *a
 }
 
 /* RPC 到 PDP 请求裁定；返回 0=allow / -1=deny / -2=PDP 不可达 */
-static int rpc_judge(const gateway_business_ctx_t *ctx, const char *agent, const char *tool,
+static int rpc_judge(const gateway_dispatch_ctx_t *ctx, const char *agent, const char *tool,
                      const char *action, uint64_t *out_epoch)
 {
     if (!ctx || !ctx->cupolas_sock_path[0])
@@ -181,8 +181,8 @@ static int rpc_judge(const gateway_business_ctx_t *ctx, const char *agent, const
     if (!ps)
         return -2;
 
-    char *resp = gw_svc_call(ctx->cupolas_sock_path, "check_permission", ps,
-                             GW_PEP_RPC_TIMEOUT_MS);
+    char *resp = gateway_dispatch_svc_call(ctx->cupolas_sock_path, "check_permission", ps,
+                             GATEWAY_DISPATCH_PEP_RPC_TIMEOUT_MS);
     AIRY_FREE(ps);
     if (!resp)
         return -2;
@@ -207,13 +207,13 @@ static int rpc_judge(const gateway_business_ctx_t *ctx, const char *agent, const
     return allowed ? 0 : -1;
 }
 
-int gw_pep_check(const gateway_business_ctx_t *ctx, const char *agent, const char *tool,
+int gateway_dispatch_pep_check(const gateway_dispatch_ctx_t *ctx, const char *agent, const char *tool,
                  const char *action)
 {
     if (!agent || !tool || !action || !agent[0] || !tool[0] || !action[0])
         return -1;
 
-    gw_pep_init();
+    gateway_dispatch_pep_init();
     uint32_t h = key_hash(agent, tool, action);
 
     /* 1. 缓存命中（epoch 一致，零 RPC） */
@@ -256,7 +256,7 @@ int gw_pep_check(const gateway_business_ctx_t *ctx, const char *agent, const cha
  * "message":"{"epoch":N}"}——message 内层 JSON 未经转义，整帧并非严格
  * 合法 JSON，故按 topic 前缀 + "epoch":N 键值解析（容错），
  * 非本 topic 的帧返回 0。 */
-uint64_t gw_pep_epoch_parse(const char *data)
+uint64_t gateway_dispatch_pep_epoch_parse(const char *data)
 {
     if (!data || !strstr(data, "airy.cupolas.epoch"))
         return 0;
@@ -317,8 +317,8 @@ static void *epoch_watch_main(void *arg)
 
     ipc_bkoff_t bo;
     ipc_agg_t agg;
-    ipc_bkoff_init(&bo, GW_PEP_BK_BASE_MS, GW_PEP_BK_CAP_MS);
-    ipc_agg_init(&agg, GW_PEP_AGG_WIN_SEC);
+    ipc_bkoff_init(&bo, GATEWAY_DISPATCH_PEP_BK_BASE_MS, GATEWAY_DISPATCH_PEP_BK_CAP_MS);
+    ipc_agg_init(&agg, GATEWAY_DISPATCH_PEP_AGG_WIN_SEC);
 
     for (;;) {
         /* SSE 握手：notify_d 将本连接注册为长连接订阅客户端。
@@ -415,7 +415,7 @@ static void *epoch_watch_main(void *arg)
                     char line[2048];
                     __builtin_memcpy(line, ds, dl_len);
                     line[dl_len] = '\0';
-                    uint64_t ep = gw_pep_epoch_parse(line);
+                    uint64_t ep = gateway_dispatch_pep_epoch_parse(line);
                     if (ep)
                         adopt_epoch(ep);
                 }
@@ -436,9 +436,9 @@ static void *epoch_watch_main(void *arg)
 }
 #endif
 
-/* 启动 epoch 订阅观察线程（进程级单次；调用点：gateway business ctx 初始化后）。
+/* 启动 epoch 订阅观察线程（进程级单次；调用点：gateway dispatch ctx 初始化后）。
  * fail-open：notify_d 未上线/订阅失败仅重连重试，不影响懒对齐路径。 */
-void gw_pep_epoch_observe(const gateway_business_ctx_t *ctx)
+void gateway_dispatch_pep_epoch_observe(const gateway_dispatch_ctx_t *ctx)
 {
     if (!ctx || !ctx->notify_sock_path[0])
         return;

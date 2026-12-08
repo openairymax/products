@@ -3,8 +3,8 @@
 
 // @owner: team-B
 /**
- * @file gateway_biz_backend.c
- * @brief Gateway protocol backends: business-execution interfaces of the
+ * @file gateway_dispatch_backend.c
+ * @brief Gateway protocol backends: dispatch-execution interfaces of the
  *        MCP / OpenAI / A2A adapters.
  *
  * Translates calls of the three external protocols (MCP tools/call, OpenAI
@@ -12,11 +12,11 @@
  * (tool_d.execute_tool / llm_d.complete / sched_d.schedule_task), for use
  * by the adapters registered with gateway_protocol_router.
  *
- * Split from gateway_business_handler.c (single responsibility: external
+ * Split from gateway_dispatch_handler.c (single responsibility: external
  * protocol backends).
  */
 
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_internal.h"
 
 #include "logging.h"
 #include "platform.h"
@@ -36,17 +36,17 @@
  * content[].text can embed it directly via %s); its content is the tool_d
  * execution output or an error description.
  */
-int gw_biz_tool_exec(const char *tool_name, const char *arguments_json, char **result_json,
+int gateway_dispatch_tool_exec(const char *tool_name, const char *arguments_json, char **result_json,
                      void *user_data)
 {
-    const gateway_business_ctx_t *ctx = (const gateway_business_ctx_t *)user_data;
+    const gateway_dispatch_ctx_t *ctx = (const gateway_dispatch_ctx_t *)user_data;
     *result_json = NULL;
     if (!ctx || !tool_name) {
         *result_json = AIRY_STRDUP("\"Invalid tool request\"");
         return -1;
     }
 
-    if (gw_acl_check_tool(ctx, tool_name) != 0) {
+    if (gateway_dispatch_acl_check_tool(ctx, tool_name) != 0) {
         *result_json = AIRY_STRDUP("\"Permission denied: tool not authorized\"");
         return -1;
     }
@@ -68,7 +68,7 @@ int gw_biz_tool_exec(const char *tool_name, const char *arguments_json, char **r
 
     /* 架构约束 2026-08-25 "必须走 syscall": tool.execute_tool 经 SYS_SVC_CALL 派发 */
     char *resp = NULL;
-    airy_err_t rc = airy_sys_svc_call("tool", "execute_tool", params_str, GW_TOOL_TIMEOUT_MS,
+    airy_err_t rc = airy_sys_svc_call("tool", "execute_tool", params_str, GATEWAY_DISPATCH_TOOL_TIMEOUT_MS,
                                       &resp);
     AIRY_FREE(params_str);
     if (rc != AIRY_SUCCESS || !resp) {
@@ -121,7 +121,7 @@ int gw_biz_tool_exec(const char *tool_name, const char *arguments_json, char **r
 /**
  * @brief Shared llm_d backend mechanism: syscall dispatch + error envelope.
  *
- * gw_biz_llm_embeddings and gw_biz_llm_complete duplicated the same ritual:
+ * gateway_dispatch_llm_embeddings and gateway_dispatch_llm_complete duplicated the same ritual:
  * build an internal params object, dispatch it to llm_d through SYS_SVC_CALL,
  * then unwrap the JSON-RPC envelope. This helper owns that mechanism so each
  * backend only shapes its own params and translates its own result.
@@ -134,7 +134,7 @@ int gw_biz_tool_exec(const char *tool_name, const char *arguments_json, char **r
  *                      caller. Left NULL on failure.
  * @return 0 on success, -1 on transport/parse failure.
  */
-static int gw_biz_llm_dispatch(const char *method, cJSON *params, char **response_json,
+static int llm_dispatch(const char *method, cJSON *params, char **response_json,
                                cJSON **out_root)
 {
     *response_json = NULL;
@@ -147,7 +147,7 @@ static int gw_biz_llm_dispatch(const char *method, cJSON *params, char **respons
 
     /* 架构约束 2026-08-25 "必须走 syscall": llm.* 经 SYS_SVC_CALL 派发 */
     char *resp = NULL;
-    airy_err_t rc = airy_sys_svc_call("llm", method, params_str, GW_LLM_DEFAULT_TIMEOUT_MS, &resp);
+    airy_err_t rc = airy_sys_svc_call("llm", method, params_str, GATEWAY_DISPATCH_LLM_DEFAULT_TIMEOUT_MS, &resp);
     AIRY_FREE(params_str);
     if (rc != AIRY_SUCCESS || !resp)
         return -1;
@@ -175,10 +175,10 @@ static int gw_biz_llm_dispatch(const char *method, cJSON *params, char **respons
  * (data[].embedding) is returned verbatim so clients never see the internal
  * JSON-RPC.
  */
-int gw_biz_llm_embeddings(const char *model, const char *input_json, char **response_json,
+int gateway_dispatch_llm_embeddings(const char *model, const char *input_json, char **response_json,
                           void *user_data)
 {
-    const gateway_business_ctx_t *ctx = (const gateway_business_ctx_t *)user_data;
+    const gateway_dispatch_ctx_t *ctx = (const gateway_dispatch_ctx_t *)user_data;
     *response_json = NULL;
     if (!ctx)
         return -1;
@@ -191,7 +191,7 @@ int gw_biz_llm_embeddings(const char *model, const char *input_json, char **resp
     cJSON_AddItemToObject(params, "input", input ? input : cJSON_CreateArray());
 
     cJSON *root = NULL;
-    if (gw_biz_llm_dispatch("embeddings", params, response_json, &root) != 0)
+    if (llm_dispatch("embeddings", params, response_json, &root) != 0)
         return -1;
     if (*response_json)
         return 0;
@@ -209,10 +209,10 @@ int gw_biz_llm_embeddings(const char *model, const char *input_json, char **resp
  * (choices[0].message.content / tool_calls) so clients never see the internal
  * JSON-RPC.
  */
-int gw_biz_llm_complete(const char *model, const char *messages_json, const char *functions_json,
+int gateway_dispatch_llm_complete(const char *model, const char *messages_json, const char *functions_json,
                         double temperature, int max_tokens, char **response_json, void *user_data)
 {
-    const gateway_business_ctx_t *ctx = (const gateway_business_ctx_t *)user_data;
+    const gateway_dispatch_ctx_t *ctx = (const gateway_dispatch_ctx_t *)user_data;
     *response_json = NULL;
     if (!ctx) {
         return -1;
@@ -240,7 +240,7 @@ int gw_biz_llm_complete(const char *model, const char *messages_json, const char
     cJSON_AddNumberToObject(params, "temperature", temperature);
 
     cJSON *root = NULL;
-    if (gw_biz_llm_dispatch("complete", params, response_json, &root) != 0)
+    if (llm_dispatch("complete", params, response_json, &root) != 0)
         return -1;
     if (*response_json)
         return 0;
@@ -300,10 +300,10 @@ int gw_biz_llm_complete(const char *model, const char *messages_json, const char
  * (selected_agent_id/confidence/estimated_time_ms), embedded directly into the
  * A2A task response's output field.
  */
-int gw_biz_sched_schedule(const char *task_id, const char *task_type, const char *input_json,
+int gateway_dispatch_sched_schedule(const char *task_id, const char *task_type, const char *input_json,
                           char **output_json, void *user_data)
 {
-    const gateway_business_ctx_t *ctx = (const gateway_business_ctx_t *)user_data;
+    const gateway_dispatch_ctx_t *ctx = (const gateway_dispatch_ctx_t *)user_data;
     *output_json = NULL;
     if (!ctx || !task_id) {
         return -1;
@@ -335,7 +335,7 @@ int gw_biz_sched_schedule(const char *task_id, const char *task_type, const char
     /* 架构约束 2026-08-25 "必须走 syscall": sched.schedule_task 经 SYS_SVC_CALL 派发 */
     char *resp = NULL;
     airy_err_t svc_rc = airy_sys_svc_call("sched", "schedule_task", params_str,
-                                          GW_TOOL_TIMEOUT_MS, &resp);
+                                          GATEWAY_DISPATCH_TOOL_TIMEOUT_MS, &resp);
     AIRY_FREE(params_str);
     if (svc_rc != AIRY_SUCCESS || !resp)
         return -1;

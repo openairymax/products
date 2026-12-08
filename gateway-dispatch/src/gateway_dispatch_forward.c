@@ -3,24 +3,24 @@
 
 // @owner: team-B
 /**
- * @file gateway_biz_forward.c
+ * @file gateway_dispatch_forward.c
  * @brief Gateway namespace forwarding: L2 protocol client.
  *
  * Namespace forwarding handlers (<daemon>.<method>). The transport behind
- * gw_svc_call moved to the unified southbound A-IPC client face
+ * gateway_dispatch_svc_call moved to the unified southbound A-IPC client face
  * (gateway_aipc_client.c); this file keeps the legacy entry as
  * a thin wrapper plus the forwarding/ACL logic.
  *
  * 收敛：外部可调用方法的枚举/白名单统一由能力注册表
- * （gateway_cap_registry.h，cap_key 单一权威源）承载，本文件不再维护
- * 任何方法清单；未登记能力在 gateway_business_handler.c 主派发处
+ * （gateway_dispatch_cap_registry.h，cap_key 单一权威源）承载，本文件不再维护
+ * 任何方法清单；未登记能力在 gateway_dispatch_handler.c 主派发处
  * fail-closed 拒绝（-32601），防止任意方法透传。
  *
- * Split from gateway_business_handler.c (single responsibility: namespace
+ * Split from gateway_dispatch_handler.c (single responsibility: namespace
  * forwarding).
  */
 
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_internal.h"
 
 #include "logging.h"
 #include "platform.h"
@@ -33,7 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-char *jsonrpc_error(int code, const char *msg, const cJSON *id)
+char *gateway_dispatch_jsonrpc_error(int code, const char *msg, const cJSON *id)
 {
     cJSON *resp = cJSON_CreateObject();
     if (!resp)
@@ -66,7 +66,7 @@ char *jsonrpc_error(int code, const char *msg, const cJSON *id)
  *        关联合规，daemon 侧回显内部 id），序列化并释放响应树。
  * @return Complete response string (AIRY_MALLOC, caller AIRY_FREE)
  */
-char *jsonrpc_emit(cJSON *rroot, const cJSON *req_id)
+char *gateway_dispatch_jsonrpc_emit(cJSON *rroot, const cJSON *req_id)
 {
     cJSON *svc_id = cJSON_GetObjectItem(rroot, "id");
     if (svc_id)
@@ -85,9 +85,9 @@ char *jsonrpc_emit(cJSON *rroot, const cJSON *req_id)
 
 /**
  * @brief 域转发管道单源：params 序列化 -> SYS_SVC_CALL 派发 -> 响应解析 ->
- *        jsonrpc_emit（响应 id 重写为请求 id）。
+ *        gateway_dispatch_jsonrpc_emit（响应 id 重写为请求 id）。
  * @param svc_label 错误消息服务标签（"Memory"/"Tool"/"LLM"）；NULL 用通用 "Service"
- * @return jsonrpc 响应文本（调用方接管所有权）；失败返回 jsonrpc_error 文本
+ * @return jsonrpc 响应文本（调用方接管所有权）；失败返回 gateway_dispatch_jsonrpc_error 文本
  */
 static char *svc_forward(cJSON *root, const char *ns, const char *method,
                          const cJSON *params, uint32_t timeout_ms,
@@ -97,10 +97,10 @@ static char *svc_forward(cJSON *root, const char *ns, const char *method,
 
     char *params_str = params ? cJSON_PrintUnformatted(params) : AIRY_STRDUP("{}");
     if (!params_str)
-        return jsonrpc_error(-32603, "Out of memory", id);
+        return gateway_dispatch_jsonrpc_error(-32603, "Out of memory", id);
 
     /* 架构约束 2026-08-25 "必须走 syscall": 命名域转发统一经 SYS_SVC_CALL
-     * 派发（钩子按命名空间路由到对应 daemon 端点，见 gateway_biz_svcdispatch.c）。 */
+     * 派发（钩子按命名空间路由到对应 daemon 端点，见 gateway_dispatch_svcdispatch.c）。 */
     char *resp = NULL;
     airy_err_t rc = airy_sys_svc_call(ns, method, params_str, timeout_ms, &resp);
     AIRY_FREE(params_str);
@@ -108,7 +108,7 @@ static char *svc_forward(cJSON *root, const char *ns, const char *method,
         char msg[64];
         snprintf(msg, sizeof(msg), "%s service unreachable",
                  svc_label ? svc_label : "Service");
-        return jsonrpc_error(-32603, msg, id);
+        return gateway_dispatch_jsonrpc_error(-32603, msg, id);
     }
 
     cJSON *rroot = cJSON_Parse(resp);
@@ -117,10 +117,10 @@ static char *svc_forward(cJSON *root, const char *ns, const char *method,
         char msg[96];
         snprintf(msg, sizeof(msg), "%s service returned invalid response",
                  svc_label ? svc_label : "Service");
-        return jsonrpc_error(-32603, msg, id);
+        return gateway_dispatch_jsonrpc_error(-32603, msg, id);
     }
 
-    return jsonrpc_emit(rroot, id);
+    return gateway_dispatch_jsonrpc_emit(rroot, id);
 }
 
 /**
@@ -136,7 +136,7 @@ static char *svc_forward(cJSON *root, const char *ns, const char *method,
  * @param timeout_ms  Receive timeout (ms)
  * @return Response JSON string (AIRY_MALLOC, caller AIRY_FREE), or NULL on failure
  */
-char *gw_svc_call(const char *sock_path, const char *method, const char *params_json,
+char *gateway_dispatch_svc_call(const char *sock_path, const char *method, const char *params_json,
                   int timeout_ms)
 {
     return gw_aipc_call(sock_path, method, params_json, timeout_ms);
@@ -149,17 +149,17 @@ char *gw_svc_call(const char *sock_path, const char *method, const char *params_
  * 零 RPC，miss 时向 PDP（cupolas_d）请求裁定并以响应 epoch 对齐失效；
  * PDP 不可达降级本地 ACL（daemon_check_tool_permission，fail-closed）。
  *
- * @param ctx Gateway business ctx（含 cupolas_d socket 端点）
+ * @param ctx Gateway dispatch ctx（含 cupolas_d socket 端点）
  * @param tool_name Tool name
  * @return 0 allowed, non-zero denied
  */
-int gw_acl_check_tool(const gateway_business_ctx_t *ctx, const char *tool_name)
+int gateway_dispatch_acl_check_tool(const gateway_dispatch_ctx_t *ctx, const char *tool_name)
 {
     if (!tool_name)
         return -1;
-    int rc = gw_pep_check(ctx, GW_EXTERNAL_AGENT_ID, tool_name, "execute");
+    int rc = gateway_dispatch_pep_check(ctx, GATEWAY_DISPATCH_EXTERNAL_AGENT_ID, tool_name, "execute");
     if (rc != 0) {
-        AIRY_LOG_WARN("gateway ACL DENY: agent=%s tool=%s (fail-closed)", GW_EXTERNAL_AGENT_ID,
+        AIRY_LOG_WARN("gateway ACL DENY: agent=%s tool=%s (fail-closed)", GATEWAY_DISPATCH_EXTERNAL_AGENT_ID,
                  tool_name);
         return -1;
     }
@@ -170,10 +170,10 @@ int gw_acl_check_tool(const gateway_business_ctx_t *ctx, const char *tool_name)
  * @brief Namespace method forwarding: gateway JSON-RPC <ns>.<method> ->
  *        daemon <method>
  *
- * Same pass-through mode as handle_mem_call: params/response are forwarded
+ * Same pass-through mode as gateway_dispatch_mem_call: params/response are forwarded
  * as-is, the response id is rewritten to the request id.
  *
- * 方法存在性校验已由主派发经能力注册表（gw_cap_find）完成。
+ * 方法存在性校验已由主派发经能力注册表（gateway_dispatch_cap_find）完成。
  * wire 方法名取自注册表（rule->method），不再按目标命名空间截取
  * 请求串——plugin.* 转发 tool 命名空间时前缀与目标不一致（plugin_* 方法）。
  *
@@ -181,10 +181,10 @@ int gw_acl_check_tool(const gateway_business_ctx_t *ctx, const char *tool_name)
  * @return Complete JSON-RPC response string from the target daemon
  *         (AIRY_MALLOC), or an error response on failure
  */
-char *handle_ns_forward(cJSON *root, const gw_ns_forward_rule_t *rule)
+char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward_rule_t *rule)
 {
     if (!rule || !rule->ns || !rule->method || !*rule->method)
-        return jsonrpc_error(-32601, "Method not found",
+        return gateway_dispatch_jsonrpc_error(-32601, "Method not found",
                              cJSON_GetObjectItem(root, "id"));
 
     return svc_forward(root, rule->ns, rule->method,
@@ -195,14 +195,14 @@ char *handle_ns_forward(cJSON *root, const gw_ns_forward_rule_t *rule)
 /**
  * @brief mem.* forwarding: gateway JSON-RPC -> mem_d (params/response pass-through)
  *
- * 0.1.6 P1-4：mem.* 方法枚举由能力注册表（GW_CAP_KIND_MEM）承载，主派发
+ * 0.1.6 P1-4：mem.* 方法枚举由能力注册表（GATEWAY_DISPATCH_CAP_KIND_MEM）承载，主派发
  * 已保证方法已登记；本函数直接转发内层方法名（<ns>.<method> 的 method）。
  *
  * Env-gated by AIRY_GATEWAY_MEM_PUBLIC (default true: internal memory service
  * traffic passes; false disables external mem access without affecting the TUI
  * local JSONL).
  */
-char *handle_mem_call(cJSON *root)
+char *gateway_dispatch_mem_call(cJSON *root)
 {
     cJSON *id = cJSON_GetObjectItem(root, "id");
     cJSON *method = cJSON_GetObjectItem(root, "method");
@@ -213,14 +213,14 @@ char *handle_mem_call(cJSON *root)
     if (method_str && strncmp(method_str, "mem.", 4) == 0)
         mem_method = method_str + 4;
     if (!mem_method || !*mem_method)
-        return jsonrpc_error(-32601, "Method not found", id);
+        return gateway_dispatch_jsonrpc_error(-32601, "Method not found", id);
 
     const char *pub = getenv("AIRY_GATEWAY_MEM_PUBLIC");
     if (pub && (strcmp(pub, "false") == 0 || strcmp(pub, "0") == 0)) {
-        return jsonrpc_error(-32001, "Memory service access disabled", id);
+        return gateway_dispatch_jsonrpc_error(-32001, "Memory service access disabled", id);
     }
 
-    return svc_forward(root, "mem", mem_method, params, GW_TOOL_TIMEOUT_MS, "Memory");
+    return svc_forward(root, "mem", mem_method, params, GATEWAY_DISPATCH_TOOL_TIMEOUT_MS, "Memory");
 }
 
 /**
@@ -229,14 +229,14 @@ char *handle_mem_call(cJSON *root)
  * Returns all models from the llm_d provider registry plus
  * default_model/default_provider, for CLI/TUI model configuration (read-only,
  * no params, no API key needed). The response id is rewritten to the request
- * id (same concurrency compliance as handle_mem_call).
+ * id (same concurrency compliance as gateway_dispatch_mem_call).
  */
-char *handle_llm_list_models(cJSON *root, const gateway_business_ctx_t *ctx)
+char *gateway_dispatch_llm_list_models(cJSON *root, const gateway_dispatch_ctx_t *ctx)
 {
     (void)ctx; /* 端点解析统一由 svc dispatch 钩子按命名空间完成 */
 
     return svc_forward(root, "llm", "list_models", NULL,
-                       GW_LLM_DEFAULT_TIMEOUT_MS, "LLM");
+                       GATEWAY_DISPATCH_LLM_DEFAULT_TIMEOUT_MS, "LLM");
 }
 
 /**
@@ -245,9 +245,9 @@ char *handle_llm_list_models(cJSON *root, const gateway_business_ctx_t *ctx)
  * P0 interactive permission approval (Claude Code style permission prompt):
  * external tool.pending -> tool_d "pending"; external tool.approve ->
  * tool_d "approve". params/response pass through, the response id is rewritten
- * to the request id (same concurrency compliance as handle_mem_call).
+ * to the request id (same concurrency compliance as gateway_dispatch_mem_call).
  */
-char *handle_tool_approval_call(cJSON *root, const gateway_business_ctx_t *ctx,
+char *gateway_dispatch_tool_approval_call(cJSON *root, const gateway_dispatch_ctx_t *ctx,
                                 const char *tool_method)
 {
     cJSON *id = cJSON_GetObjectItem(root, "id");
@@ -259,9 +259,9 @@ char *handle_tool_approval_call(cJSON *root, const gateway_business_ctx_t *ctx,
         const cJSON *decision = params ? cJSON_GetObjectItem(params, "decision") : NULL;
         if (!cJSON_IsString(req_id) || !req_id->valuestring || !req_id->valuestring[0] ||
             !cJSON_IsString(decision) || !decision->valuestring || !decision->valuestring[0]) {
-            return jsonrpc_error(-32602, "Invalid params: request_id and decision required", id);
+            return gateway_dispatch_jsonrpc_error(-32602, "Invalid params: request_id and decision required", id);
         }
     }
 
-    return svc_forward(root, "tool", tool_method, params, GW_TOOL_TIMEOUT_MS, "Tool");
+    return svc_forward(root, "tool", tool_method, params, GATEWAY_DISPATCH_TOOL_TIMEOUT_MS, "Tool");
 }

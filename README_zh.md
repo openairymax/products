@@ -2,7 +2,7 @@
 
 > Airymax AI 智能体运行时平台的**产品件聚合仓**。将平台中承载「策略」与「业务
 > 形态面」的模块 —— 商业 MemoryRovol 记忆提供者、`cupolas` 安全穹顶、推理语言
-> 网关、`cognition` 认知策略载荷、`gateway_biz` 网关业务处理面 —— 汇集于统一
+> 网关、`cognition` 认知策略载荷、`gateway-dispatch` 网关派发面 —— 汇集于统一
 > 的管理面之下，使策略载荷与机制核保持物理分离。
 
 **语言:** [English](README.md) | 简体中文
@@ -24,7 +24,7 @@
   模型路由、System Prompt 语言约束、输出后处理）。
 - **cognition** —— 认知策略载荷：分发、规划、协调、审查、意图策略，由 daemon
   启动期注入。
-- **gateway_biz** —— 网关业务处理面：统一能力派发、命名空间转发、协议后端、
+- **gateway-dispatch** —— 网关派发面：统一能力派发、命名空间转发、协议后端、
    PEP 裁定缓存，嵌入式装配进 `gateway_d`。
 - **canary** —— 金丝雀自演进门控：五态状态机、爆炸半径护栏、叠加清单与熔断
    开关，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。
@@ -42,7 +42,7 @@ protocols · tools），而策略形态的模块位于本仓，并通过稳定�
 - **直接追踪的策略模块**（`cupolas`、`lang_gateway`、`cognition`）—— 源码由本仓
   自身管理的模块。`cupolas` 由原独立叶子仓整体吸收并入且保留历史；其余两个暂无
   独立叶子仓。
-- **直接追踪的嵌入式产品件**（`gateway_biz`）—— 仅由 `gateway_d` 在构建期
+- **直接追踪的嵌入式产品件**（`gateway-dispatch`）—— 仅由 `gateway_d` 在构建期
   装配，缺席时该 daemon 不挂载，不产生桩实现。
 
 ## 仓库结构
@@ -57,8 +57,8 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 │                               #   推理语言网关（厂商面）
 ├── cognition/                  # 直接追踪的策略模块（暂无独立叶子仓）
 │                               #   认知策略载荷（分发 · 规划 · …）
-├── gateway_biz/                # 直接追踪的嵌入式产品件（仅 gateway_d 装配）
-│                               #   网关业务处理面（派发 · 转发 · PEP 缓存）
+├── gateway-dispatch/           # 直接追踪的嵌入式产品件（仅 gateway_d 装配）
+│                               #   网关派发面（能力派发 · 转发 · PEP 缓存）
 ├── canary/                     # 直接追踪的产品件（演化面）
 │                               #   金丝雀自演化门控：五态机 · 爆炸半径守卫 ·
 │                               #   overlay manifest · kill switch 四通道
@@ -78,10 +78,10 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 | **cupolas** | 直接追踪 | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。由原叶子仓吸收并入本仓，历史保留。 |
 | **lang_gateway** | 直接追踪 | `lang_gateway/` | AGPL v3 + Apache 2.0 | 推理语言网关（`airy_lang_gateway`）—— 将自然语言输入标准化并路由至合适的模型。 |
 | **cognition** | 直接追踪 | `cognition/` | AGPL v3 + Apache 2.0 | 认知策略载荷（`airy_cognition_strategy`）—— 分发、规划、协调、审查、意图策略，注入 daemon。 |
-| **gateway_biz** | 直接追踪（嵌入式） | `gateway_biz/` | AGPL v3 + Apache 2.0 | 网关业务处理面（`airy_gateway_biz`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
+| **gateway-dispatch** | 直接追踪（嵌入式） | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | 网关派发面（`airy_gateway_dispatch`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
 | **canary** | 直接追踪 | `canary/` | AGPL v3 + Apache 2.0 | 金丝雀自演化门控（`airy_canary`）—— 五态机、爆炸半径守卫、带 base SHA-256 的 overlay manifest 与四通道 kill switch。纯机制，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。 |
 
-> **许可证说明。** `cupolas`、`lang_gateway`、`cognition`、`gateway_biz` 与
+> **许可证说明。** `cupolas`、`lang_gateway`、`cognition`、`gateway-dispatch` 与
 > `canary` 采用与
 > Airymax 平台其余部分一致的 AGPL v3 + Apache 2.0 双许可证
 > （SPDX：`AGPL-3.0-or-later OR Apache-2.0`）。
@@ -105,13 +105,13 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
                              │  ops 分派 · 弱符号 · submodule 固定
                              ▼
    策略模块（products/）：
-   ┌──────────────┬─────────────────────────────────────────┐
-   │ memoryrovol  │ AgentRT 运行时（AIRY_WITH_MEMORYROVOL） │
-   │ cupolas      │ gateway / daemons（每个安全边界）       │
-   │ lang_gateway │ CoreLoopThree（are_ops_get_lang_gw）    │
-   │ cognition    │ daemon 启动期（注入式策略）             │
-   │ gateway_biz  │ gateway_d 构建期装配（业务处理面）       │
-   └──────────────┴─────────────────────────────────────────┘
+   ┌──────────────────┬─────────────────────────────────────────┐
+   │ memoryrovol      │ AgentRT 运行时（AIRY_WITH_MEMORYROVOL） │
+   │ cupolas          │ gateway / daemons（每个安全边界）       │
+   │ lang_gateway     │ CoreLoopThree（are_ops_get_lang_gw）    │
+   │ cognition        │ daemon 启动期（注入式策略）             │
+   │ gateway-dispatch │ gateway_d 构建期装配（派发面）          │
+   └──────────────────┴─────────────────────────────────────────┘
 ```
 
 ### memoryrovol —— 商业记忆提供者

@@ -4,7 +4,7 @@
 > Platform. Collects the platform's policy modules and business form faces —
 > the commercial MemoryRovol memory provider, the `cupolas` security dome, the
 > inference language gateway, the `cognition` strategy payloads, and the
-> `gateway_biz` business handler — under a single management surface, keeping
+> `gateway-dispatch` dispatch face — under a single management surface, keeping
 > policy payloads out of the mechanism core.
 
 **Language:** English | [简体中文](README_zh.md)
@@ -31,7 +31,7 @@ from the mechanism kernel:
 - **cognition** — the cognitive strategy payloads: dispatch, planning,
   coordination, review, and intent strategies, injected into the daemons at
   startup.
-- **gateway_biz** — the gateway business handler: unified capability dispatch,
+- **gateway-dispatch** — the gateway dispatch: unified capability dispatch,
   namespace forwarding, protocol backends and the PEP verdict cache, embedded
   into `gateway_d`.
 - **canary** — the canary self-evolution gate: five-state machine, blast radius
@@ -56,7 +56,7 @@ aggregation — `products/` mixes three aggregation styles on purpose:
   — modules whose source is managed by this repository itself. `cupolas` was
   absorbed from its former leaf repository with its history preserved; the
   other two have no independent leaf repository yet.
-- **directly-tracked embedded product pieces** (`gateway_biz`) — assembled only
+- **directly-tracked embedded product pieces** (`gateway-dispatch`) — assembled only
   by `gateway_d` at build time; when absent the daemon is not mounted and no
   stub is generated.
 
@@ -73,8 +73,8 @@ products/                       # this management repository (AGPL v3 + Apache 2
 │                               #   Inference language gateway (provider-facing)
 ├── cognition/                  # directly-tracked policy module (no leaf repo yet)
 │                               #   Cognitive strategy payloads (dispatch · plan · …)
-├── gateway_biz/                # directly-tracked embedded product piece (gateway_d only)
-│                               #   Gateway business handler (dispatch · forward · PEP cache)
+├── gateway-dispatch/           # directly-tracked embedded product piece (gateway_d only)
+│                               #   Gateway dispatch (forward · protocol backends · PEP cache)
 ├── canary/                     # directly-tracked product piece (evolution face)
 │                               #   Canary self-evolution gate: state machine, blast
 │                               #   radius guard, overlay manifest, kill switch
@@ -94,10 +94,10 @@ products/                       # this management repository (AGPL v3 + Apache 2
 | **cupolas** | direct | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). Tracked in-tree; its former leaf repository was absorbed with history preserved. |
 | **lang_gateway** | direct | `lang_gateway/` | AGPL v3 + Apache 2.0 | Inference language gateway (`airy_lang_gateway`) — canonicalizes natural-language input and routes it to the right model. |
 | **cognition** | direct | `cognition/` | AGPL v3 + Apache 2.0 | Cognitive strategy payloads (`airy_cognition_strategy`) — dispatch, planning, coordination, review and intent strategies injected into the daemons. |
-| **gateway_biz** | direct (embedded) | `gateway_biz/` | AGPL v3 + Apache 2.0 | Gateway business handler (`airy_gateway_biz`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
+| **gateway-dispatch** | direct (embedded) | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | Gateway dispatch (`airy_gateway_dispatch`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
 | **canary** | direct | `canary/` | AGPL v3 + Apache 2.0 | Canary self-evolution gate (`airy_canary`) — five-state machine, blast radius guard, overlay manifest with base SHA-256 and a four-channel kill switch. Mechanism only; mounted by `cupolas` through `dpolicy_canary_ops_t`. |
 
-> **Licensing note.** `cupolas`, `lang_gateway`, `cognition`, `gateway_biz` and
+> **Licensing note.** `cupolas`, `lang_gateway`, `cognition`, `gateway-dispatch` and
 > `canary` use the same AGPL v3 + Apache 2.0 dual license as the rest of the
 > Airymax platform
 > (SPDX: `AGPL-3.0-or-later OR Apache-2.0`). `memoryrovol` is **not**
@@ -124,13 +124,13 @@ the assembling daemon is not mounted, never stubbed.
                                      │  ops dispatch · weak symbols · submodule pin
                                      ▼
    Product pieces (products/):
-   ┌──────────────┬────────────────────────────────────────────┐
-   │ memoryrovol  │ AgentRT runtime (AIRY_WITH_MEMORYROVOL)    │
-   │ cupolas      │ gateway / daemons (each security boundary) │
-   │ lang_gateway │ CoreLoopThree (are_ops_get_lang_gw)        │
-   │ cognition    │ daemon startup (ops-injected strategy)     │
-   │ gateway_biz  │ gateway_d build-time assembly (biz face)   │
-   └──────────────┴────────────────────────────────────────────┘
+   ┌──────────────────┬────────────────────────────────────────────┐
+   │ memoryrovol      │ AgentRT runtime (AIRY_WITH_MEMORYROVOL)    │
+   │ cupolas          │ gateway / daemons (each security boundary) │
+   │ lang_gateway     │ CoreLoopThree (are_ops_get_lang_gw)        │
+   │ cognition        │ daemon startup (ops-injected strategy)     │
+   │ gateway-dispatch │ gateway_d build-time assembly (dispatch)   │
+   └──────────────────┴────────────────────────────────────────────┘
 ```
 
 ### memoryrovol — Commercial Memory Provider
@@ -361,7 +361,7 @@ the management-repository license above does not override them:
 | `cupolas/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `lang_gateway/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `cognition/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
-| `gateway_biz/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
+| `gateway-dispatch/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `canary/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `memoryrovol/` | **SPHARX Commercial EULA v1.0 (proprietary, closed-source)** | `LicenseRef-SPHARX-MemoryRovol-EULA-1.0` |
 

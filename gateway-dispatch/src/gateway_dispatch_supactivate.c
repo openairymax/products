@@ -3,18 +3,18 @@
 
 /* @owner: team-B */
 /**
- * @file gateway_biz_supactivate.c
+ * @file gateway_dispatch_supactivate.c
  * @brief supervisor.activate 单向通知实现（0.1.18 §12.13 B13 / V13.2）。
  *
  * 端点解析与 supervisor_d 侧 sup_decl_load 保持同构：
  *   AIRY_SUPERVISOR_SOCK 覆盖 -> WIN32 127.0.0.1:<AIRY_PORT_SUPERVISOR_D> ->
  *   airy_runtime_dir()/supervisor.sock。
- * 传输复用南向唯一客户端面（gate N2）：gw_svc_call -> gw_aipc_call。
+ * 传输复用南向唯一客户端面（gate N2）：gateway_dispatch_svc_call -> gw_aipc_call。
  */
 
-#include "gateway_biz_supactivate.h"
+#include "gateway_dispatch_supactivate.h"
 
-#include "gateway_biz_internal.h"
+#include "gateway_dispatch_internal.h"
 
 #include "logging.h"
 #include "platform.h"
@@ -23,9 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GW_SUP_ACT_METHOD "supervisor.activate"
+#define GATEWAY_DISPATCH_SUP_ACT_METHOD "supervisor.activate"
 /* 控制口串行处理、连接处理完即回，短超时即够（fire-and-forget 不重试）。 */
-#define GW_SUP_ACT_TIMEOUT_MS 500
+#define GATEWAY_DISPATCH_SUP_ACT_TIMEOUT_MS 500
 
 static void sup_ctrl_ep(char *out, size_t out_sz)
 {
@@ -45,7 +45,7 @@ static void sup_ctrl_ep(char *out, size_t out_sz)
 #endif
 }
 
-void gw_sup_notify_activate(const char *daemon)
+void gateway_dispatch_sup_notify_activate(const char *daemon)
 {
     if (!daemon || !*daemon)
         return;
@@ -56,7 +56,7 @@ void gw_sup_notify_activate(const char *daemon)
     char params[64];
     snprintf(params, sizeof(params), "{\"name\":\"%s\"}", daemon);
 
-    char *resp = gw_svc_call(ep, GW_SUP_ACT_METHOD, params, GW_SUP_ACT_TIMEOUT_MS);
+    char *resp = gateway_dispatch_svc_call(ep, GATEWAY_DISPATCH_SUP_ACT_METHOD, params, GATEWAY_DISPATCH_SUP_ACT_TIMEOUT_MS);
     if (!resp) {
         AIRY_LOG_WARN("gateway sup_activate: supervisor ctrl unreachable daemon=%s", daemon);
         return;
