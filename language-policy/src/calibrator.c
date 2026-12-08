@@ -3,7 +3,7 @@
 
 /**
  * @file calibrator.c
- * @brief 推理语言网关：模型 Tokenizer 特征校准（ModelProfile 产出方）。
+ * @brief 推理语言策略：模型 Tokenizer 特征校准（ModelProfile 产出方）。
  *
  * 校准方式：经 llm_d 的 count_tokens RPC 对中英文对齐样本计数，计算
  * lang_ratio = zh_tokens / en_tokens（>1 表示该模型中文更费 token）。
@@ -13,11 +13,11 @@
  * 回合上界 = list_models + 每模型 ≤4 次 count_tokens RPC；模型间响应停机。
  *
  * 画像持久化于 $AIRY_DATA_DIR/agentrt/lang/profiles.json，重启后直接
- * 加载，避免重复校准。llm_d 不可用时校准返回错误，网关降级为启发式
+ * 加载，避免重复校准。llm_d 不可用时校准返回错误，策略降级为启发式
  * 决策（不阻断主流程）。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 #include "airy_memory.h"
 #include "platform.h"
@@ -289,17 +289,17 @@ static int rpc_list_models(const char *socket, cal_model_t **out_models, size_t 
     return (count > 0) ? 0 : -1;
 }
 
-static const char *lang_gw_profiles_path(const struct airy_lang_gateway *gw)
+static const char *language_policy_profiles_path(const struct airy_language_policy *lp)
 {
-    return gw->profiles_path[0] ? gw->profiles_path : NULL;
+    return lp->profiles_path[0] ? lp->profiles_path : NULL;
 }
 
-/* 从 JSON 加载画像到网关实例。all-or-nothing：坏 JSON 或条目数超出
+/* 从 JSON 加载画像到策略实例。all-or-nothing：坏 JSON 或条目数超出
  * AIRY_LANG_PROFILE_MAX 时整批拒绝并返回错误，不部分接受（B6-1）——
  * 防止越界静默截断后随 save 重写文件造成画像永久丢失。 */
-int profiles_load(struct airy_lang_gateway *gw)
+int profiles_load(struct airy_language_policy *lp)
 {
-    const char *path = lang_gw_profiles_path(gw);
+    const char *path = language_policy_profiles_path(lp);
     if (!path)
         return AIRY_EOK;
 
@@ -325,9 +325,9 @@ int profiles_load(struct airy_lang_gateway *gw)
     }
     cJSON *item = NULL;
     cJSON_ArrayForEach(item, arr) {
-        if (gw->profile_count >= AIRY_LANG_PROFILE_MAX) {
+        if (lp->profile_count >= AIRY_LANG_PROFILE_MAX) {
             /* 越界 fail-fast（V6.2）：整批拒绝，保留原文件待修复 */
-            gw->profile_count = 0;
+            lp->profile_count = 0;
             cJSON_Delete(root);
             return AIRY_EOVERFLOW;
         }
@@ -343,11 +343,11 @@ int profiles_load(struct airy_lang_gateway *gw)
         cJSON *samp = cJSON_GetObjectItemCaseSensitive(item, "lang_samples");
         if (!cJSON_IsString(mid) || !mid->valuestring)
             continue;
-        size_t idx = gw->profile_count++;
-        airy_model_profile_t *p = &gw->profiles[idx];
+        size_t idx = lp->profile_count++;
+        airy_model_profile_t *p = &lp->profiles[idx];
         /* 旧版持久化无本字段（真实样本量未知）→ 记 0，统计侧按样本不足
          * 呈现，不用「假定充足」掩盖未知。 */
-        gw->prof_samples[idx] =
+        lp->prof_samples[idx] =
             cJSON_IsNumber(samp) && samp->valuedouble > 0
                 ? (uint32_t)samp->valuedouble
                 : 0;
@@ -362,14 +362,14 @@ int profiles_load(struct airy_lang_gateway *gw)
                              : AIRY_LANG_EN;
         p->lang_ratio = cJSON_IsNumber(ratio) ? ratio->valuedouble : 1.0;
         p->lang_confidence = cJSON_IsNumber(conf) ? conf->valuedouble : 0.9;
-        /* 阈值同源（V6.3）：旧版持久化无阈值字段时以网关种子填充 */
+        /* 阈值同源（V6.3）：旧版持久化无阈值字段时以策略种子填充 */
         p->ratio_high =
             cJSON_IsNumber(rhi) && rhi->valuedouble > 0.0
                 ? rhi->valuedouble
-                : gw->ratio_high;
+                : lp->ratio_high;
         p->ratio_low =
             cJSON_IsNumber(rlo) && rlo->valuedouble > 0.0 ? rlo->valuedouble
-                                                          : gw->ratio_low;
+                                                          : lp->ratio_low;
         p->calibrated_at = cJSON_IsNumber(cal) ? (uint64_t)cal->valuedouble : 0;
     }
     cJSON_Delete(root);
@@ -379,9 +379,9 @@ int profiles_load(struct airy_lang_gateway *gw)
 
 /* 持久化画像到 JSON 文件。锁内仅做纯内存遍历（快照语义），文件 I/O
  * 留在锁外（B6-2：防止锁内磁盘等待拖住请求路径）。 */
-int profiles_save(struct airy_lang_gateway *gw)
+int profiles_save(struct airy_language_policy *lp)
 {
-    const char *path = lang_gw_profiles_path(gw);
+    const char *path = language_policy_profiles_path(lp);
     if (!path)
         return -1;
 
@@ -391,9 +391,9 @@ int profiles_save(struct airy_lang_gateway *gw)
         return -1;
     cJSON_AddNumberToObject(root, "version", 2);
     cJSON *arr = cJSON_AddArrayToObject(root, "profiles");
-    airy_mtx_lock(&gw->prof_lock);
-    for (size_t i = 0; i < gw->profile_count; i++) {
-        const airy_model_profile_t *p = &gw->profiles[i];
+    airy_mtx_lock(&lp->prof_lock);
+    for (size_t i = 0; i < lp->profile_count; i++) {
+        const airy_model_profile_t *p = &lp->profiles[i];
         cJSON *item = cJSON_CreateObject();
         cJSON_AddStringToObject(item, "model_id", p->model_id);
         cJSON_AddStringToObject(item, "provider", p->provider);
@@ -405,10 +405,10 @@ int profiles_save(struct airy_lang_gateway *gw)
         cJSON_AddNumberToObject(item, "ratio_high", p->ratio_high);
         cJSON_AddNumberToObject(item, "ratio_low", p->ratio_low);
         cJSON_AddNumberToObject(item, "calibrated_at", (double)p->calibrated_at);
-        cJSON_AddNumberToObject(item, "lang_samples", (double)gw->prof_samples[i]);
+        cJSON_AddNumberToObject(item, "lang_samples", (double)lp->prof_samples[i]);
         cJSON_AddItemToArray(arr, item);
     }
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_unlock(&lp->prof_lock);
     char *json = cJSON_Print(root);
     cJSON_Delete(root);
     if (!json)
@@ -441,71 +441,71 @@ int profiles_save(struct airy_lang_gateway *gw)
 #endif
 }
 
-airy_err_t lang_prof_store(struct airy_lang_gateway *gw,
+airy_err_t lang_prof_store(struct airy_language_policy *lp,
                           const airy_model_profile_t *profile, uint32_t samples)
 {
-    if (!gw || !profile)
+    if (!lp || !profile)
         return AIRY_EINVAL;
 
-    airy_mtx_lock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
     airy_model_profile_t *dst = NULL;
-    size_t idx = gw->profile_count;
-    for (size_t i = 0; i < gw->profile_count; i++) {
-        if (strcmp(gw->profiles[i].model_id, profile->model_id) == 0) {
-            dst = &gw->profiles[i];
+    size_t idx = lp->profile_count;
+    for (size_t i = 0; i < lp->profile_count; i++) {
+        if (strcmp(lp->profiles[i].model_id, profile->model_id) == 0) {
+            dst = &lp->profiles[i];
             idx = i;
             break;
         }
     }
-    if (!dst && gw->profile_count >= AIRY_LANG_PROFILE_MAX) {
-        airy_mtx_unlock(&gw->prof_lock);
+    if (!dst && lp->profile_count >= AIRY_LANG_PROFILE_MAX) {
+        airy_mtx_unlock(&lp->prof_lock);
         return AIRY_EOVERFLOW;
     }
     if (!dst) {
-        dst = &gw->profiles[gw->profile_count++];
-        idx = gw->profile_count - 1;
+        dst = &lp->profiles[lp->profile_count++];
+        idx = lp->profile_count - 1;
     }
     *dst = *profile;
-    gw->prof_samples[idx] = samples;
-    airy_mtx_unlock(&gw->prof_lock);
+    lp->prof_samples[idx] = samples;
+    airy_mtx_unlock(&lp->prof_lock);
 
     /* 持久化在锁外执行（save 内部自行加锁快照），避免锁内文件 I/O */
-    profiles_save(gw);
+    profiles_save(lp);
     return AIRY_EOK;
 }
 
-airy_err_t airy_lang_gateway_set_profile(airy_lang_gateway_t *gw,
+airy_err_t airy_language_policy_set_profile(airy_language_policy_t *lp,
                                          const airy_model_profile_t *profile)
 {
     /* 公开写入无样本上下文：样本量记 0（未知），统计侧按样本不足呈现，
      * 不伪造「已充足」。校准器内部走 lang_prof_store 显式登记实测量。 */
-    return lang_prof_store(gw, profile, 0);
+    return lang_prof_store(lp, profile, 0);
 }
 
-airy_err_t airy_lang_gateway_get_profile(airy_lang_gateway_t *gw, const char *model_id,
+airy_err_t airy_language_policy_get_profile(airy_language_policy_t *lp, const char *model_id,
                                          airy_model_profile_t *out)
 {
-    if (!gw || !model_id || !out)
+    if (!lp || !model_id || !out)
         return AIRY_EINVAL;
 
-    airy_mtx_lock(&gw->prof_lock);
-    for (size_t i = 0; i < gw->profile_count; i++) {
-        if (strcmp(gw->profiles[i].model_id, model_id) == 0) {
-            *out = gw->profiles[i];
-            airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
+    for (size_t i = 0; i < lp->profile_count; i++) {
+        if (strcmp(lp->profiles[i].model_id, model_id) == 0) {
+            *out = lp->profiles[i];
+            airy_mtx_unlock(&lp->prof_lock);
             return AIRY_EOK;
         }
     }
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_unlock(&lp->prof_lock);
     return AIRY_ERR_NOT_FOUND;
 }
 
 /* 停机请求查询（calibrate_all 模型间检查点）。 */
-static int cal_should_stop(struct airy_lang_gateway *gw)
+static int cal_should_stop(struct airy_language_policy *lp)
 {
-    airy_mtx_lock(&gw->prof_lock);
-    int stop = gw->cal_stop;
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
+    int stop = lp->cal_stop;
+    airy_mtx_unlock(&lp->prof_lock);
     return stop;
 }
 
@@ -515,72 +515,72 @@ static int cal_should_stop(struct airy_lang_gateway *gw)
  * 析构器兜底，此处为无操作）。 */
 static void *cal_worker_main(void *arg)
 {
-    struct airy_lang_gateway *gw = arg;
-    airy_mtx_lock(&gw->prof_lock);
-    while (!gw->cal_stop) {
-        if (!gw->cal_pending) {
-            (void)airy_cond_timedwait(&gw->cal_wake, &gw->prof_lock,
+    struct airy_language_policy *lp = arg;
+    airy_mtx_lock(&lp->prof_lock);
+    while (!lp->cal_stop) {
+        if (!lp->cal_pending) {
+            (void)airy_cond_timedwait(&lp->cal_wake, &lp->prof_lock,
                                       AIRY_LANG_WORKER_IDLE_MS);
             continue;
         }
-        gw->cal_pending = 0;
-        airy_mtx_unlock(&gw->prof_lock);
+        lp->cal_pending = 0;
+        airy_mtx_unlock(&lp->prof_lock);
 
-        (void)airy_lang_gateway_calibrate_all(gw, NULL);
+        (void)airy_language_policy_calibrate_all(lp, NULL);
 
-        airy_mtx_lock(&gw->prof_lock);
+        airy_mtx_lock(&lp->prof_lock);
     }
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_unlock(&lp->prof_lock);
     airy_err_thread_cleanup();
     return NULL;
 }
 
-void cal_worker_post(struct airy_lang_gateway *gw)
+void cal_worker_post(struct airy_language_policy *lp)
 {
-    if (!gw)
+    if (!lp)
         return;
-    airy_mtx_lock(&gw->prof_lock);
-    gw->cal_pending = 1;
-    if (!gw->cal_thread_valid) {
+    airy_mtx_lock(&lp->prof_lock);
+    lp->cal_pending = 1;
+    if (!lp->cal_thread_valid) {
         /* 懒启动：首次投递才创建线程，零校准负载的端侧不占线程 */
-        if (airy_platform_thread_create(&gw->cal_thread, cal_worker_main, gw) == 0)
-            gw->cal_thread_valid = 1;
+        if (airy_platform_thread_create(&lp->cal_thread, cal_worker_main, lp) == 0)
+            lp->cal_thread_valid = 1;
     }
-    airy_cond_signal(&gw->cal_wake);
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_cond_signal(&lp->cal_wake);
+    airy_mtx_unlock(&lp->prof_lock);
 }
 
-void cal_worker_stop(struct airy_lang_gateway *gw)
+void cal_worker_stop(struct airy_language_policy *lp)
 {
-    if (!gw)
+    if (!lp)
         return;
-    airy_mtx_lock(&gw->prof_lock);
-    gw->cal_stop = 1;
-    if (!gw->cal_thread_valid) {
-        airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
+    lp->cal_stop = 1;
+    if (!lp->cal_thread_valid) {
+        airy_mtx_unlock(&lp->prof_lock);
         return;
     }
-    airy_cond_broadcast(&gw->cal_wake);
-    airy_thread_t t = gw->cal_thread;
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_cond_broadcast(&lp->cal_wake);
+    airy_thread_t t = lp->cal_thread;
+    airy_mtx_unlock(&lp->prof_lock);
 
     void *ret = NULL;
     (void)airy_platform_thread_join(t, &ret);
-    airy_mtx_lock(&gw->prof_lock);
-    gw->cal_thread_valid = 0;
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
+    lp->cal_thread_valid = 0;
+    airy_mtx_unlock(&lp->prof_lock);
 }
 
-airy_err_t airy_lang_gateway_calibrate(airy_lang_gateway_t *gw, const char *model_id)
+airy_err_t airy_language_policy_calibrate(airy_language_policy_t *lp, const char *model_id)
 {
-    if (!gw || !model_id || !model_id[0])
+    if (!lp || !model_id || !model_id[0])
         return AIRY_EINVAL;
 
-    if (!gw->llm_socket[0])
+    if (!lp->llm_socket[0])
         return AIRY_ERR_NOT_FOUND;
 
     cal_meas_t m;
-    if (cal_measure(gw->llm_socket, model_id, &m) != 0)
+    if (cal_measure(lp->llm_socket, model_id, &m) != 0)
         return AIRY_ERR_NOT_FOUND;
 
     double ratio = cal_ratio_pooled((double)m.sum_zh, (double)m.sum_en);
@@ -591,13 +591,13 @@ airy_err_t airy_lang_gateway_calibrate(airy_lang_gateway_t *gw, const char *mode
     double confidence = cal_confidence(m.pairs, m.dev);
 
     /* 推断 family/provider（复用既有画像字段，缺失时启发式）；路由阈值
-     * 同源继承（V6.3）：已有画像保留其阈值，新画像以网关种子为初值 */
+     * 同源继承（V6.3）：已有画像保留其阈值，新画像以策略种子为初值 */
     char provider[64] = "";
     char family[64] = "Other";
-    double ratio_high = gw->ratio_high;
-    double ratio_low = gw->ratio_low;
+    double ratio_high = lp->ratio_high;
+    double ratio_low = lp->ratio_low;
     airy_model_profile_t old;
-    if (airy_lang_gateway_get_profile(gw, model_id, &old) == AIRY_EOK) {
+    if (airy_language_policy_get_profile(lp, model_id, &old) == AIRY_EOK) {
         snprintf(provider, sizeof(provider), "%s", old.provider);
         snprintf(family, sizeof(family), "%s", old.family);
         if (old.ratio_high > 0.0)
@@ -619,10 +619,10 @@ airy_err_t airy_lang_gateway_calibrate(airy_lang_gateway_t *gw, const char *mode
     p.ratio_low = ratio_low;
     p.calibrated_at = (uint64_t)time(NULL);
 
-    airy_mtx_lock(&gw->prof_lock);
-    gw->calibrate_count++;
-    airy_mtx_unlock(&gw->prof_lock);
-    return lang_prof_store(gw, &p, m.pairs);
+    airy_mtx_lock(&lp->prof_lock);
+    lp->calibrate_count++;
+    airy_mtx_unlock(&lp->prof_lock);
+    return lang_prof_store(lp, &p, m.pairs);
 }
 
 /* per-family 校准（D-3）：先把同族模型的样本池化，再以族合并比率与
@@ -673,12 +673,12 @@ static void fam_add(cal_fam_t *fam, const cal_row_t *row)
     fam->samples += row->m.pairs;
 }
 
-airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *out_count)
+airy_err_t airy_language_policy_calibrate_all(airy_language_policy_t *lp, uint32_t *out_count)
 {
-    if (!gw)
+    if (!lp)
         return AIRY_EINVAL;
 
-    if (!gw->llm_socket[0]) {
+    if (!lp->llm_socket[0]) {
         if (out_count)
             *out_count = 0;
         return AIRY_ERR_NOT_FOUND;
@@ -686,7 +686,7 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
 
     cal_model_t *models = NULL;
     size_t count = 0;
-    if (rpc_list_models(gw->llm_socket, &models, &count) != 0) {
+    if (rpc_list_models(lp->llm_socket, &models, &count) != 0) {
         if (out_count)
             *out_count = 0;
         return AIRY_ERR_NOT_FOUND;
@@ -708,7 +708,7 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
 
     /* 回合一：逐模型采样，按族池化 */
     for (size_t i = 0; i < count; i++) {
-        if (cal_should_stop(gw))
+        if (cal_should_stop(lp))
             break; /* 停机请求：放弃剩余模型，回合上界受控 */
         rows[i].name = models[i].name;
         rows[i].provider = models[i].provider;
@@ -716,7 +716,7 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
         family_from_model(rows[i].name,
                           rows[i].provider[0] ? rows[i].provider : NULL,
                           rows[i].family, sizeof(rows[i].family));
-        if (cal_measure(gw->llm_socket, rows[i].name, &rows[i].m) != 0) {
+        if (cal_measure(lp->llm_socket, rows[i].name, &rows[i].m) != 0) {
             rows[i].ok = 0;
             continue;
         }
@@ -732,7 +732,7 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
 
     /* 回合二：以族合并事实回写成员画像 */
     for (size_t i = 0; i < count; i++) {
-        if (!rows[i].ok || cal_should_stop(gw))
+        if (!rows[i].ok || cal_should_stop(lp))
             continue;
         cal_fam_t *fam = fam_find(fams, nfam, rows[i].family);
         if (!fam || fam->samples == 0)
@@ -744,10 +744,10 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
         double dev = fam->max_r > 0.0 ? (fam->max_r - fam->min_r) / fam->max_r : 0.25;
 
         char provider[64] = "";
-        double ratio_high = gw->ratio_high;
-        double ratio_low = gw->ratio_low;
+        double ratio_high = lp->ratio_high;
+        double ratio_low = lp->ratio_low;
         airy_model_profile_t old;
-        if (airy_lang_gateway_get_profile(gw, rows[i].name, &old) == AIRY_EOK) {
+        if (airy_language_policy_get_profile(lp, rows[i].name, &old) == AIRY_EOK) {
             snprintf(provider, sizeof(provider), "%s", old.provider);
             if (old.ratio_high > 0.0)
                 ratio_high = old.ratio_high;
@@ -768,14 +768,14 @@ airy_err_t airy_lang_gateway_calibrate_all(airy_lang_gateway_t *gw, uint32_t *ou
         p.ratio_high = ratio_high;
         p.ratio_low = ratio_low;
         p.calibrated_at = (uint64_t)time(NULL);
-        if (lang_prof_store(gw, &p, fam->samples) == AIRY_EOK)
+        if (lang_prof_store(lp, &p, fam->samples) == AIRY_EOK)
             ok++;
     }
 
     if (ok > 0) {
-        airy_mtx_lock(&gw->prof_lock);
-        gw->calibrate_count += ok;
-        airy_mtx_unlock(&gw->prof_lock);
+        airy_mtx_lock(&lp->prof_lock);
+        lp->calibrate_count += ok;
+        airy_mtx_unlock(&lp->prof_lock);
     }
 
     AIRY_FREE(rows);

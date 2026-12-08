@@ -2,7 +2,7 @@
 
 > Airymax AI 智能体运行时平台的**产品件聚合仓**。将平台中承载「策略」与「业务
 > 形态面」的模块 —— 商业 MemoryRovol 记忆提供者、`cupolas` 安全穹顶、推理语言
-> 网关、`cognition` 认知策略载荷、`gateway-dispatch` 网关派发面 —— 汇集于统一
+> 策略、`cognition` 认知策略载荷、`gateway-dispatch` 网关派发面 —— 汇集于统一
 > 的管理面之下，使策略载荷与机制核保持物理分离。
 
 **语言:** [English](README.md) | 简体中文
@@ -20,7 +20,7 @@
 - **memoryrovol** —— 商业 L3/L4 记忆提供者（闭源）。
 - **cupolas** —— 安全穹顶：沙箱隔离、RBAC/ABAC 权限裁决、输入净化、审计追踪，
   以及动态策略引擎（策略决策点 PDP）。
-- **lang_gateway** —— 推理语言网关：推理语言全生命周期管理（信号提取、多因子
+- **language-policy** —— 推理语言策略：推理语言全生命周期管理（信号提取、多因子
   模型路由、System Prompt 语言约束、输出后处理）。
 - **cognition** —— 认知策略载荷：分发、规划、协调、审查、意图策略，由 daemon
   启动期注入。
@@ -39,7 +39,7 @@ protocols · tools），而策略形态的模块位于本仓，并通过稳定�
 
 - **submodule 叶子**（`memoryrovol`）—— 闭源独立仓库，固定到精确 commit，默认
   不随仓拉取。
-- **直接追踪的策略模块**（`cupolas`、`lang_gateway`、`cognition`）—— 源码由本仓
+- **直接追踪的策略模块**（`cupolas`、`language-policy`、`cognition`）—— 源码由本仓
   自身管理的模块。`cupolas` 由原独立叶子仓整体吸收并入且保留历史；其余两个暂无
   独立叶子仓。
 - **直接追踪的嵌入式产品件**（`gateway-dispatch`）—— 仅由 `gateway_d` 在构建期
@@ -53,8 +53,8 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 │                               #   商业 L3/L4 记忆提供者（SPHARX EULA）
 ├── cupolas/                    # 直接追踪的安全穹顶（由原叶子仓吸收并入，保留历史）
 │                               #   安全穹顶 + 动态策略引擎（PDP）
-├── lang_gateway/               # 直接追踪的策略模块（暂无独立叶子仓）
-│                               #   推理语言网关（厂商面）
+├── language-policy/            # 直接追踪的策略模块（暂无独立叶子仓）
+│                               #   推理语言策略（厂商面）
 ├── cognition/                  # 直接追踪的策略模块（暂无独立叶子仓）
 │                               #   认知策略载荷（分发 · 规划 · …）
 ├── gateway-dispatch/           # 直接追踪的嵌入式产品件（仅 gateway_d 装配）
@@ -76,12 +76,12 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 |------|------|------|--------|------|
 | **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0（专有） | 商业闭源记忆提供者，实现 L3（结构层）与 L4（模式层）记忆。 |
 | **cupolas** | 直接追踪 | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。由原叶子仓吸收并入本仓，历史保留。 |
-| **lang_gateway** | 直接追踪 | `lang_gateway/` | AGPL v3 + Apache 2.0 | 推理语言网关（`airy_lang_gateway`）—— 将自然语言输入标准化并路由至合适的模型。 |
+| **language-policy** | 直接追踪 | `language-policy/` | AGPL v3 + Apache 2.0 | 推理语言策略（`airy_language_policy`）—— 将自然语言输入标准化并路由至合适的模型。 |
 | **cognition** | 直接追踪 | `cognition/` | AGPL v3 + Apache 2.0 | 认知策略载荷（`airy_cognition_strategy`）—— 分发、规划、协调、审查、意图策略，注入 daemon。 |
 | **gateway-dispatch** | 直接追踪（嵌入式） | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | 网关派发面（`airy_gateway_dispatch`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
 | **canary** | 直接追踪 | `canary/` | AGPL v3 + Apache 2.0 | 金丝雀自演化门控（`airy_canary`）—— 五态机、爆炸半径守卫、带 base SHA-256 的 overlay manifest 与四通道 kill switch。纯机制，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。 |
 
-> **许可证说明。** `cupolas`、`lang_gateway`、`cognition`、`gateway-dispatch` 与
+> **许可证说明。** `cupolas`、`language-policy`、`cognition`、`gateway-dispatch` 与
 > `canary` 采用与
 > Airymax 平台其余部分一致的 AGPL v3 + Apache 2.0 双许可证
 > （SPDX：`AGPL-3.0-or-later OR Apache-2.0`）。
@@ -105,13 +105,13 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
                              │  ops 分派 · 弱符号 · submodule 固定
                              ▼
    策略模块（products/）：
-   ┌──────────────────┬─────────────────────────────────────────┐
-   │ memoryrovol      │ AgentRT 运行时（AIRY_WITH_MEMORYROVOL） │
-   │ cupolas          │ gateway / daemons（每个安全边界）       │
-   │ lang_gateway     │ CoreLoopThree（are_ops_get_lang_gw）    │
-   │ cognition        │ daemon 启动期（注入式策略）             │
-   │ gateway-dispatch │ gateway_d 构建期装配（派发面）          │
-   └──────────────────┴─────────────────────────────────────────┘
+   ┌──────────────────┬──────────────────────────────────────────────┐
+   │ memoryrovol      │ AgentRT 运行时（AIRY_WITH_MEMORYROVOL）      │
+   │ cupolas          │ gateway / daemons（每个安全边界）            │
+   │ language-policy  │ CoreLoopThree（are_ops_get_language_policy） │
+   │ cognition        │ daemon 启动期（注入式策略）                  │
+   │ gateway-dispatch │ gateway_d 构建期装配（派发面）               │
+   └──────────────────┴──────────────────────────────────────────────┘
 ```
 
 ### memoryrovol —— 商业记忆提供者
@@ -142,18 +142,18 @@ cupolas 是**应用语义安全层**：每个智能体动作在抵达内核前�
   检查、审计发射）被调用。
 - **许可证**：AGPL v3 + Apache 2.0。
 
-### lang_gateway —— 推理语言网关
+### language-policy —— 推理语言策略
 
-`lang_gateway` 管理推理语言的全生命周期。用户输入不直接进入模型：网关先将其
+`language-policy` 管理推理语言的全生命周期。用户输入不直接进入模型：策略先将其
 标准化为内部标准数据格式（Canonical Data Format），再路由给合适的模型，贯穿
 三个阶段 —— Phase 1（决策前：信号提取 + 多因子路由）、Phase 2（推理中：System
 Prompt 语言约束 + 输入转换）、Phase 3（输出后：语言漂移检测 + 术语一致性 +
 意译润色）。逐模型画像（`lang_ratio = zh_tokens / en_tokens`）经 `llm_d` 的
-`count_tokens` RPC 异步校准；`llm_d` 不可用时网关降级为启发式路由，不阻断主路径。
+`count_tokens` RPC 异步校准；`llm_d` 不可用时策略降级为启发式路由，不阻断主路径。
 
-- **契约**：数据类型契约与 ops 注入表位于机制核（`airy_lang_gw_ops.h`）；内核
-  消费者经 `are_ops_get_lang_gw()` 分派，不直接依赖本模块头文件。
-- **上游**：`airy_rt.h` 与内核侧 `airy_lang_gw_ops.h` 契约。
+- **契约**：数据类型契约与 ops 注入表位于机制核（`airy_language_policy_ops.h`）；内核
+  消费者经 `are_ops_get_language_policy()` 分派，不直接依赖本模块头文件。
+- **上游**：`airy_rt.h` 与内核侧 `airy_language_policy_ops.h` 契约。
 - **下游**：策略存在时的 CoreLoopThree（机制核）；策略缺席时内核优雅降级。
 - **许可证**：AGPL v3 + Apache 2.0。
 
@@ -198,8 +198,8 @@ Apache 2.0 许可证**不适用**于该 submodule。
 - Git ≥ 2.30（支持 submodule）。
 - `memoryrovol`（仅在链接进 AgentRT 时）：CMake 3.20+、C11 编译器、有效的
   MemoryRovol License Key。
-- `cupolas` 与 `lang_gateway`：C11 编译器；两者作为 CMake 目标
-  （`airy_cupolas`、`airy_lang_gateway`）被 AgentRT 构建消费。
+- `cupolas` 与 `language-policy`：C11 编译器；两者作为 CMake 目标
+  （`airy_cupolas`、`airy_language_policy`）被 AgentRT 构建消费。
 
 ### 带 submodule 克隆
 
@@ -243,7 +243,7 @@ cmake --build build-agentrt -j
 - **本管理仓**：仅 `main` 分支。所有发行 tag 均在 `main` 上切出。
 - **叶子仓**（`memoryrovol`）：集成分支为 `dev/hubs-01`，`main` 为发行快照。
   submodule 固定到精确 commit，保证本仓的每次检出均可复现。
-- **直接追踪模块**（`cupolas`、`lang_gateway`、`cognition`）：与本仓同步版本化。
+- **直接追踪模块**（`cupolas`、`language-policy`、`cognition`）：与本仓同步版本化。
 
 ## 许可证
 
@@ -273,7 +273,7 @@ SPDX：`AGPL-3.0-or-later OR Apache-2.0`。可任选其一。两份许可证全�
 | 需要**专利保护** | **Apache 2.0** | 贡献者明确授予专利使用权 |
 | 仅用于学习与研究 | **任一** | 两者均允许个人使用 |
 
-> **注意**：本双许可证指南仅适用于**管理仓本身**及 `cupolas/` / `lang_gateway/`
+> **注意**：本双许可证指南仅适用于**管理仓本身**及 `cupolas/` / `language-policy/`
 > 模块。`memoryrovol/` 子模块**不适用**本指南——它受 SPHARX 商业 EULA v1.0 约束，
 > 需要单独的 License Key。详见下方[§ 各模块的许可证](#各模块的许可证)。
 
@@ -285,7 +285,7 @@ SPDX：`AGPL-3.0-or-later OR Apache-2.0`。可任选其一。两份许可证全�
 | 模块 | 许可证 | SPDX |
 |------|--------|------|
 | `cupolas/` | AGPL v3 + Apache 2.0（双许可证） | `AGPL-3.0-or-later OR Apache-2.0` |
-| `lang_gateway/` | AGPL v3 + Apache 2.0（双许可证） | `AGPL-3.0-or-later OR Apache-2.0` |
+| `language-policy/` | AGPL v3 + Apache 2.0（双许可证） | `AGPL-3.0-or-later OR Apache-2.0` |
 | `canary/` | AGPL v3 + Apache 2.0（双许可证） | `AGPL-3.0-or-later OR Apache-2.0` |
 | `memoryrovol/` | **SPHARX 商业 EULA v1.0（专有、闭源）** | `LicenseRef-SPHARX-MemoryRovol-EULA-1.0` |
 

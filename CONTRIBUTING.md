@@ -9,7 +9,7 @@
 |--------|------|------|
 | `memoryrovol` | submodule（非本仓追踪） | 闭源商业记忆产品 |
 | `cupolas` | submodule（非本仓追踪） | 安全穹顶 + 策略决策点（PDP） |
-| `lang_gateway` | 本仓直接追踪 | 推理语言网关 |
+| `language-policy` | 本仓直接追踪 | 推理语言策略 |
 | `cognition` | 本仓直接追踪 | 认知策略载荷 |
 | `gateway-dispatch` | 本仓直接追踪（嵌入式产品件） | 网关派发面，仅由 `gateway_d` 装配 |
 | `canary` | 本仓直接追踪（机制核） | 金丝雀自演化门控，由 `cupolas` 经挂载点接线 |
@@ -34,7 +34,7 @@ ctest --test-dir <external-build-dir> --output-on-failure
 |--------|----------|
 | `cognition` | `ctest`（dispatch / plan / coord / review / grad / intent） |
 | `cupolas` | `ctest`（core / error-code 一致性 / PEP 初始化） |
-| `lang_gateway` | `ctest`（`lang_gateway_tests`） |
+| `language-policy` | `ctest`（`language_policy_tests`） |
 | `gateway-dispatch` | 无独立 `tests/`，由宿主 `gateway_d/tests` 链接 `airy_gateway_dispatch` 覆盖 |
 | `canary` | `ctest`（`canary_unit`：哈希 / 准入 / 门禁 / 状态流 / 回滚 / kill switch / 驻留 / 采样） |
 | `memoryrovol` | 不接收外部源码贡献，见 §2 |
@@ -56,7 +56,7 @@ submodule 以 `update = none` 装配，取得源码不等于取得授权；商�
 
 ## 4. 许可与署名
 
-`cupolas`、`lang_gateway`、`cognition`、`gateway-dispatch`、`canary` 与本管理仓同为
+`cupolas`、`language-policy`、`cognition`、`gateway-dispatch`、`canary` 与本管理仓同为
 **AGPL-3.0-or-later OR Apache-2.0** 双许可。每个源文件必须保留 SPDX 头；每个
 提交必须包含 `Signed-off-by:`（DCO）。`memoryrovol` 不受此许可覆盖。
 

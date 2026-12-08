@@ -3,7 +3,7 @@
 
 /**
  * @file output_post_processor.c
- * @brief 推理语言网关 Phase 3：输出后处理（语言漂移检测 + 术语一致性 + 润色）。
+ * @brief 推理语言策略 Phase 3：输出后处理（语言漂移检测 + 术语一致性 + 润色）。
  *
  * 1. <thinking>/<answer> 双标签解析：answer 为最终输出，thinking 记入遥测
  *    （推理链条原始证据，随 canonical.telemetry_json 保留）；
@@ -12,7 +12,7 @@
  * 4. 意译润色：去除直译腔（多余空格/换行归一）。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 #include "airy_memory.h"
 
@@ -158,7 +158,7 @@ static void normalize_space(char *text)
     *dst = '\0';
 }
 
-/* Phase 3 独立入口：漂移检测（供网关/上层使用） */
+/* Phase 3 独立入口：漂移检测（供策略/上层使用） */
 int airy_lang_detect_drift(const char *text, airy_lang_t expected, double *out_ratio)
 {
     if (!text || !text[0])
@@ -177,10 +177,10 @@ int airy_lang_detect_drift(const char *text, airy_lang_t expected, double *out_r
     return ratio < AIRY_LANG_DRIFT_THRESHOLD;
 }
 
-airy_err_t airy_lang_gateway_post_process(airy_lang_gateway_t *gw, const char *text,
+airy_err_t airy_language_policy_post_process(airy_language_policy_t *lp, const char *text,
                                           airy_lang_t expected_lang, char **out)
 {
-    if (!gw || !text || !out)
+    if (!lp || !text || !out)
         return AIRY_EINVAL;
 
     char *thinking = NULL;
@@ -197,9 +197,9 @@ airy_err_t airy_lang_gateway_post_process(airy_lang_gateway_t *gw, const char *t
 
     /* 语言漂移检测：漂移不阻断，进入术语/润色归一（计数供可观测性） */
     if (airy_lang_detect_drift(buf, expected_lang, NULL)) {
-        airy_mtx_lock(&gw->prof_lock);
-        gw->drift_detected++;
-        airy_mtx_unlock(&gw->prof_lock);
+        airy_mtx_lock(&lp->prof_lock);
+        lp->drift_detected++;
+        airy_mtx_unlock(&lp->prof_lock);
     }
 
     /* 术语一致性（期望中文输出时应用术语表） */

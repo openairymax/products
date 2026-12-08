@@ -137,7 +137,7 @@ if(NOT COG_HEAPSTORE_DIR)
 endif()
 
 # cJSON 检测：embedded 复用根检测 CACHE（coreloopthree 提升的 AIRY_CJSON_*）；
-# standalone 经 pkg-config 或已导入的 CJSON_* 变量探测。镜像 lang_gateway 范式。
+# standalone 经 pkg-config 或已导入的 CJSON_* 变量探测。镜像 language-policy 范式。
 if(PkgConfig_FOUND AND NOT AIRY_CJSON_FOUND)
     pkg_check_modules(CJSON QUIET libcjson)
 endif()
@@ -244,7 +244,7 @@ set(COGNITION_HEADERS
 
 # 机制 ops 小库（airy_llm_ops）：协调策略载荷经注入表调用 LLM。embedded 形态
 # 由 atoms 提供 airy_llm_ops 目标；standalone 形态（未纳入 atoms）直编其唯一
-# 实现单元 src/ops/llm_ops.c（零依赖），使本库自包含。镜像 lang_gateway 范式。
+# 实现单元 src/ops/llm_ops.c（零依赖），使本库自包含。镜像 language-policy 范式。
 set(COG_LLM_OPS_SRC "")
 if(NOT TARGET airy_llm_ops)
     set(COG_LLM_OPS_SRC "${COG_CONTRACT_DIR}/../src/ops/llm_ops.c")

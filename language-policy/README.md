@@ -1,4 +1,4 @@
-# lang_gateway — Inference Language Gateway
+# language-policy — Inference Language Policy
 
 > The user's natural language never reaches the model raw: it is first
 > normalized into the internal Canonical Data Format, then routed — an
@@ -12,12 +12,12 @@
 
 ## Overview
 
-**lang_gateway** is an ecosystem-layer **policy payload** of the Airymax AI
+**language-policy** is an ecosystem-layer **policy payload** of the Airymax AI
 Agent Runtime platform (`agentrt`), migrated out of the mechanism core
 under the **mechanism / policy separation** program (0.1.19, M5-2): the
-data-type contract and the ops injection table (`airy_lang_gw_ops.h`) live
+data-type contract and the ops injection table (`airy_language_policy_ops.h`) live
 in the mechanism core, while this library implements the lifecycle stages.
-Mechanism-core consumers dispatch through `are_ops_get_lang_gw()` and never
+Mechanism-core consumers dispatch through `are_ops_get_language_policy()` and never
 include this library's headers directly.
 
 ## Lifecycle: Three Phases
@@ -48,26 +48,26 @@ calibration module (`calibrator`):
 - Auto-recalibration of `lang_ratio` (Chinese tokens / English tokens)
   every N instructions (default 100).
 - Calibration goes through llm_d's `count_tokens` RPC; when llm_d is
-  unavailable the gateway **degrades to heuristic decisions** — the main
+  unavailable the policy **degrades to heuristic decisions** — the main
   path is never affected.
 
 ## Build
 
-Build target: static library `airy_lang_gateway` (single
+Build target: static library `airy_language_policy` (single
 `CMakeLists.txt`, mirrors the products dual-mode contract).
 
 ## Directory Structure
 
 ```
-lang_gateway/
-├── CMakeLists.txt                # Build config (static lib airy_lang_gateway)
+language-policy/
+├── CMakeLists.txt                # Build config (static lib airy_language_policy)
 ├── README.md / README_zh.md      # This file (English / Chinese)
 ├── LICENSE                       # AGPL-3.0-or-later OR Apache-2.0
 ├── include/
-│   └── lang_gateway.h            # Public API (library-direct; core consumers
-│                                 #   go through are_ops_get_lang_gw())
+│   └── language_policy.h         # Public API (library-direct; core consumers
+│                                 #   go through are_ops_get_language_policy())
 ├── src/
-│   ├── lang_gateway.c            # Main controller: 3-phase orchestration,
+│   ├── language_policy.c         # Main controller: 3-phase orchestration,
 │   │                             #   lifecycle, statistics
 │   ├── signal_extractor.c        # Phase 1: signal extraction
 │   ├── lang_router.c             # Phase 1: multi-factor routing
@@ -76,7 +76,7 @@ lang_gateway/
 │   ├── calibrator.c              # ModelProfile tokenizer calibration
 │   └── canonical.h               # Canonical Data Format
 └── tests/unit/
-    └── test_lang_gateway.c
+    └── test_language_policy.c
 ```
 
 ## Design Notes
@@ -85,6 +85,6 @@ lang_gateway/
   parameters are configuration-adjustable — policy upgrades never change
   the public API.
 - **Fail-open to heuristics**: every dependency on llm_d has a heuristic
-  fallback; the gateway is usable with zero backend support.
-- **Contract boundary**: `airy_lang_gw_ops.h` (mechanism core) is the only
+  fallback; the policy is usable with zero backend support.
+- **Contract boundary**: `airy_language_policy_ops.h` (mechanism core) is the only
   coupling point; this library is replaceable without kernel changes.

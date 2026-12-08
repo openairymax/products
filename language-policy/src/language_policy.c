@@ -2,8 +2,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0 */
 
 /**
- * @file lang_gateway.c
- * @brief 推理语言网关主控制器：三阶段编排 + 生命周期 + 统计。
+ * @file language_policy.c
+ * @brief 推理语言策略主控制器：三阶段编排 + 生命周期 + 统计。
  *
  *   Phase 1（决策前）：signal_extractor 信号提取 → lang_router 多因子路由
  *   Phase 2（推理中）：system_prompt 注入语言约束 System Prompt
@@ -13,7 +13,7 @@
  * 决策链与三阶段遥测随 canonical.telemetry_json 保留（可观测性/审计）。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 #include "airy_memory.h"
 #include "platform.h"
@@ -24,96 +24,96 @@
 #include <string.h>
 #include <time.h>
 
-static void gateway_defaults(struct airy_lang_gateway *gw)
+static void language_policy_defaults(struct airy_language_policy *lp)
 {
     const char *data_dir = airy_data_dir();
     if (data_dir && data_dir[0]) {
-        snprintf(gw->profiles_path, sizeof(gw->profiles_path), "%s/%s",
+        snprintf(lp->profiles_path, sizeof(lp->profiles_path), "%s/%s",
                  data_dir, AIRY_LANG_PROFILES_DEFAULT_PATH);
     } else {
-        snprintf(gw->profiles_path, sizeof(gw->profiles_path), "%s",
+        snprintf(lp->profiles_path, sizeof(lp->profiles_path), "%s",
                  AIRY_LANG_PROFILES_DEFAULT_PATH);
     }
 
     const char *sock = airy_runtime_dir_socket("llm.sock");
-    snprintf(gw->llm_socket, sizeof(gw->llm_socket), "%s", sock ? sock : "");
+    snprintf(lp->llm_socket, sizeof(lp->llm_socket), "%s", sock ? sock : "");
 
-    gw->ratio_high = AIRY_LANG_RATIO_HIGH_DEFAULT;
-    gw->ratio_low = AIRY_LANG_RATIO_LOW_DEFAULT;
-    gw->recalibrate_interval = 100;
-    gw->profile_count = 0;
-    gw->instruction_count = 0;
-    gw->process_count = 0;
-    gw->calibrate_count = 0;
-    gw->drift_detected = 0;
+    lp->ratio_high = AIRY_LANG_RATIO_HIGH_DEFAULT;
+    lp->ratio_low = AIRY_LANG_RATIO_LOW_DEFAULT;
+    lp->recalibrate_interval = 100;
+    lp->profile_count = 0;
+    lp->instruction_count = 0;
+    lp->process_count = 0;
+    lp->calibrate_count = 0;
+    lp->drift_detected = 0;
 }
 
-airy_err_t airy_lang_gateway_create(const airy_lang_gateway_config_t *cfg,
-                                    airy_lang_gateway_t **out)
+airy_err_t airy_language_policy_create(const airy_language_policy_config_t *cfg,
+                                    airy_language_policy_t **out)
 {
     if (!out)
         return AIRY_EINVAL;
 
-    struct airy_lang_gateway *gw = AIRY_CALLOC(1, sizeof(*gw));
-    if (!gw)
+    struct airy_language_policy *lp = AIRY_CALLOC(1, sizeof(*lp));
+    if (!lp)
         return AIRY_ENOMEM;
 
-    if (airy_mtx_init(&gw->prof_lock) != 0 ||
-        airy_cond_init(&gw->cal_wake) != 0) {
-        airy_cond_destroy(&gw->cal_wake);
-        airy_mtx_destroy(&gw->prof_lock);
-        AIRY_FREE(gw);
+    if (airy_mtx_init(&lp->prof_lock) != 0 ||
+        airy_cond_init(&lp->cal_wake) != 0) {
+        airy_cond_destroy(&lp->cal_wake);
+        airy_mtx_destroy(&lp->prof_lock);
+        AIRY_FREE(lp);
         return AIRY_ENOMEM;
     }
 
-    gateway_defaults(gw);
+    language_policy_defaults(lp);
 
     if (cfg) {
         if (cfg->profiles_path && cfg->profiles_path[0])
-            snprintf(gw->profiles_path, sizeof(gw->profiles_path), "%s",
+            snprintf(lp->profiles_path, sizeof(lp->profiles_path), "%s",
                      cfg->profiles_path);
         if (cfg->llm_socket && cfg->llm_socket[0])
-            snprintf(gw->llm_socket, sizeof(gw->llm_socket), "%s",
+            snprintf(lp->llm_socket, sizeof(lp->llm_socket), "%s",
                      cfg->llm_socket);
         if (cfg->ratio_high > 0.0)
-            gw->ratio_high = cfg->ratio_high;
+            lp->ratio_high = cfg->ratio_high;
         if (cfg->ratio_low > 0.0)
-            gw->ratio_low = cfg->ratio_low;
+            lp->ratio_low = cfg->ratio_low;
         if (cfg->recalibrate_interval > 0)
-            gw->recalibrate_interval = cfg->recalibrate_interval;
+            lp->recalibrate_interval = cfg->recalibrate_interval;
     }
 
     /* 加载已校准画像（持久化），避免重复校准；坏数据整批拒绝（fail-fast），
-     * 网关以空画像启动等待校准重建（不阻断主流程，但显式告警不静默）。 */
-    int lerr = profiles_load(gw);
+     * 策略以空画像启动等待校准重建（不阻断主流程，但显式告警不静默）。 */
+    int lerr = profiles_load(lp);
     if (lerr == AIRY_EOVERFLOW)
-        AIRY_LOG_WARN("lang_gateway: profiles overflow (max=%d), "
+        AIRY_LOG_WARN("language-policy: profiles overflow (max=%d), "
                       "persisted profiles rejected",
                       AIRY_LANG_PROFILE_MAX);
     else if (lerr != AIRY_EOK)
-        AIRY_LOG_WARN("lang_gateway: invalid profiles file, starting empty");
+        AIRY_LOG_WARN("language-policy: invalid profiles file, starting empty");
 
     /* 启动时投递一轮回合到后台 worker 异步校准（llm_d 不可用时静默
      * 降级）；首轮不阻塞 create（B6-2）。 */
     int auto_cal = cfg ? cfg->auto_calibrate_on_create : 1;
     if (auto_cal)
-        cal_worker_post(gw);
+        cal_worker_post(lp);
 
-    *out = gw;
+    *out = lp;
     return AIRY_EOK;
 }
 
-void airy_lang_gateway_destroy(airy_lang_gateway_t *gw)
+void airy_language_policy_destroy(airy_language_policy_t *lp)
 {
-    if (!gw)
+    if (!lp)
         return;
-    cal_worker_stop(gw);
-    airy_cond_destroy(&gw->cal_wake);
-    airy_mtx_destroy(&gw->prof_lock);
-    AIRY_FREE(gw);
+    cal_worker_stop(lp);
+    airy_cond_destroy(&lp->cal_wake);
+    airy_mtx_destroy(&lp->prof_lock);
+    AIRY_FREE(lp);
 }
 
-void airy_lang_gateway_free_canonical(airy_canonical_request_t *req)
+void airy_language_policy_free_canonical(airy_canonical_request_t *req)
 {
     if (!req)
         return;
@@ -129,11 +129,11 @@ void airy_lang_gateway_free_canonical(airy_canonical_request_t *req)
     AIRY_FREE(req);
 }
 
-airy_err_t airy_lang_gateway_process(airy_lang_gateway_t *gw, const char *raw_input,
+airy_err_t airy_language_policy_process(airy_language_policy_t *lp, const char *raw_input,
                                      const char *model_id, uint32_t history_tokens,
                                      airy_canonical_request_t **out)
 {
-    if (!gw || !raw_input || !out)
+    if (!lp || !raw_input || !out)
         return AIRY_EINVAL;
 
     uint64_t t0 = (uint64_t)time(NULL);
@@ -152,7 +152,7 @@ airy_err_t airy_lang_gateway_process(airy_lang_gateway_t *gw, const char *raw_in
     airy_model_profile_t profile;
     const airy_model_profile_t *pp = NULL;
     if (model_id && model_id[0] &&
-        airy_lang_gateway_get_profile(gw, model_id, &profile) == AIRY_EOK)
+        airy_language_policy_get_profile(lp, model_id, &profile) == AIRY_EOK)
         pp = &profile;
 
     airy_lang_decision_t routing;
@@ -211,29 +211,29 @@ airy_err_t airy_lang_gateway_process(airy_lang_gateway_t *gw, const char *raw_in
              routing.decision_chain ? routing.decision_chain : "[]");
     req->telemetry_json = AIRY_STRDUP(tele);
 
-    airy_mtx_lock(&gw->prof_lock);
-    gw->process_count++;
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
+    lp->process_count++;
+    airy_mtx_unlock(&lp->prof_lock);
     *out = req;
     return AIRY_EOK;
 }
 
-int airy_lang_gateway_tick(airy_lang_gateway_t *gw)
+int airy_language_policy_tick(airy_language_policy_t *lp)
 {
-    if (!gw)
+    if (!lp)
         return 0;
 
-    airy_mtx_lock(&gw->prof_lock);
-    gw->instruction_count++;
-    int due = gw->recalibrate_interval > 0 &&
-              gw->instruction_count >= gw->recalibrate_interval;
+    airy_mtx_lock(&lp->prof_lock);
+    lp->instruction_count++;
+    int due = lp->recalibrate_interval > 0 &&
+              lp->instruction_count >= lp->recalibrate_interval;
     if (due)
-        gw->instruction_count = 0;
-    airy_mtx_unlock(&gw->prof_lock);
+        lp->instruction_count = 0;
+    airy_mtx_unlock(&lp->prof_lock);
 
     if (due) {
         /* 到期即投递后台回合并返回 1（决策点同步语义，不依赖后台成败） */
-        cal_worker_post(gw);
+        cal_worker_post(lp);
         return 1;
     }
     return 0;
@@ -264,26 +264,26 @@ static int profile_to_json(char *buf, size_t cap, const airy_model_profile_t *p,
                     samples >= AIRY_LANG_MIN_SAMPLES ? "ok" : "insufficient");
 }
 
-airy_err_t airy_lang_gateway_stats(airy_lang_gateway_t *gw, char **out_json)
+airy_err_t airy_language_policy_stats(airy_language_policy_t *lp, char **out_json)
 {
-    if (!gw || !out_json)
+    if (!lp || !out_json)
         return AIRY_EINVAL;
     *out_json = NULL;
 
     /* 两遍法在单锁内完成：need 计算与写入之间数据不得变化，否则溢出 */
-    airy_mtx_lock(&gw->prof_lock);
+    airy_mtx_lock(&lp->prof_lock);
 
     size_t need = (size_t)snprintf(NULL, 0, LANG_STATS_HEAD_FMT,
-                                   (unsigned long long)gw->process_count,
-                                   (unsigned long long)gw->calibrate_count,
-                                   (unsigned long long)gw->drift_detected,
-                                   gw->profile_count, gw->instruction_count,
-                                   gw->recalibrate_interval) + 3 /* ]} + NUL */;
+                                   (unsigned long long)lp->process_count,
+                                   (unsigned long long)lp->calibrate_count,
+                                   (unsigned long long)lp->drift_detected,
+                                   lp->profile_count, lp->instruction_count,
+                                   lp->recalibrate_interval) + 3 /* ]} + NUL */;
 
-    for (size_t i = 0; i < gw->profile_count; i++) {
-        int n = profile_to_json(NULL, 0, &gw->profiles[i], gw->prof_samples[i]);
+    for (size_t i = 0; i < lp->profile_count; i++) {
+        int n = profile_to_json(NULL, 0, &lp->profiles[i], lp->prof_samples[i]);
         if (n < 0) {
-            airy_mtx_unlock(&gw->prof_lock);
+            airy_mtx_unlock(&lp->prof_lock);
             return AIRY_EINVAL;
         }
         need += (size_t)n + 1 /* 分隔逗号 */;
@@ -291,25 +291,25 @@ airy_err_t airy_lang_gateway_stats(airy_lang_gateway_t *gw, char **out_json)
 
     char *buf = AIRY_MALLOC(need);
     if (!buf) {
-        airy_mtx_unlock(&gw->prof_lock);
+        airy_mtx_unlock(&lp->prof_lock);
         return AIRY_ENOMEM;
     }
 
     size_t off = (size_t)snprintf(buf, need, LANG_STATS_HEAD_FMT,
-                                  (unsigned long long)gw->process_count,
-                                  (unsigned long long)gw->calibrate_count,
-                                  (unsigned long long)gw->drift_detected,
-                                  gw->profile_count, gw->instruction_count,
-                                  gw->recalibrate_interval);
-    for (size_t i = 0; i < gw->profile_count; i++) {
+                                  (unsigned long long)lp->process_count,
+                                  (unsigned long long)lp->calibrate_count,
+                                  (unsigned long long)lp->drift_detected,
+                                  lp->profile_count, lp->instruction_count,
+                                  lp->recalibrate_interval);
+    for (size_t i = 0; i < lp->profile_count; i++) {
         if (i > 0)
             buf[off++] = ',';
-        off += (size_t)profile_to_json(buf + off, need - off, &gw->profiles[i],
-                                      gw->prof_samples[i]);
+        off += (size_t)profile_to_json(buf + off, need - off, &lp->profiles[i],
+                                      lp->prof_samples[i]);
     }
     AIRY_MEMCPY(buf + off, "]}", 3); /* 含终止符：校准状态必须完整可查，不得截断 */
 
-    airy_mtx_unlock(&gw->prof_lock);
+    airy_mtx_unlock(&lp->prof_lock);
 
     *out_json = buf;
     return AIRY_EOK;

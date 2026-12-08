@@ -3,7 +3,7 @@
 > Product-piece aggregation repository for the Airymax AI Agent Runtime
 > Platform. Collects the platform's policy modules and business form faces —
 > the commercial MemoryRovol memory provider, the `cupolas` security dome, the
-> inference language gateway, the `cognition` strategy payloads, and the
+> inference language policy, the `cognition` strategy payloads, and the
 > `gateway-dispatch` dispatch face — under a single management surface, keeping
 > policy payloads out of the mechanism core.
 
@@ -25,7 +25,7 @@ from the mechanism kernel:
 - **cupolas** — the security dome: sandbox isolation, RBAC/ABAC permission
   adjudication, input sanitization, audit tracing, and the dynamic policy
   engine (Policy Decision Point).
-- **lang_gateway** — the inference language gateway: inference-language
+- **language-policy** — the inference language policy: inference-language
   lifecycle management (signal extraction, multi-factor model routing,
   system-prompt language constraint, output post-processing).
 - **cognition** — the cognitive strategy payloads: dispatch, planning,
@@ -52,7 +52,7 @@ aggregation — `products/` mixes three aggregation styles on purpose:
 
 - **submodule leaf** (`memoryrovol`) — a closed-source repository pinned to an
   exact commit and never fetched implicitly.
-- **directly-tracked policy modules** (`cupolas`, `lang_gateway`, `cognition`)
+- **directly-tracked policy modules** (`cupolas`, `language-policy`, `cognition`)
   — modules whose source is managed by this repository itself. `cupolas` was
   absorbed from its former leaf repository with its history preserved; the
   other two have no independent leaf repository yet.
@@ -69,8 +69,8 @@ products/                       # this management repository (AGPL v3 + Apache 2
 ├── cupolas/                    # directly-tracked security dome (absorbed from its
 │                               #   former leaf repo, history preserved)
 │                               #   Security dome + dynamic policy engine (PDP)
-├── lang_gateway/               # directly-tracked policy module (no leaf repo yet)
-│                               #   Inference language gateway (provider-facing)
+├── language-policy/            # directly-tracked policy module (no leaf repo yet)
+│                               #   Inference language policy (provider-facing)
 ├── cognition/                  # directly-tracked policy module (no leaf repo yet)
 │                               #   Cognitive strategy payloads (dispatch · plan · …)
 ├── gateway-dispatch/           # directly-tracked embedded product piece (gateway_d only)
@@ -92,12 +92,12 @@ products/                       # this management repository (AGPL v3 + Apache 2
 |--------|------|----------|---------|-------------|
 | **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0 (proprietary) | Commercial closed-source memory provider implementing the L3 (Structure) and L4 (Pattern) memory layers. |
 | **cupolas** | direct | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). Tracked in-tree; its former leaf repository was absorbed with history preserved. |
-| **lang_gateway** | direct | `lang_gateway/` | AGPL v3 + Apache 2.0 | Inference language gateway (`airy_lang_gateway`) — canonicalizes natural-language input and routes it to the right model. |
+| **language-policy** | direct | `language-policy/` | AGPL v3 + Apache 2.0 | Inference language policy (`airy_language_policy`) — canonicalizes natural-language input and routes it to the right model. |
 | **cognition** | direct | `cognition/` | AGPL v3 + Apache 2.0 | Cognitive strategy payloads (`airy_cognition_strategy`) — dispatch, planning, coordination, review and intent strategies injected into the daemons. |
 | **gateway-dispatch** | direct (embedded) | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | Gateway dispatch (`airy_gateway_dispatch`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
 | **canary** | direct | `canary/` | AGPL v3 + Apache 2.0 | Canary self-evolution gate (`airy_canary`) — five-state machine, blast radius guard, overlay manifest with base SHA-256 and a four-channel kill switch. Mechanism only; mounted by `cupolas` through `dpolicy_canary_ops_t`. |
 
-> **Licensing note.** `cupolas`, `lang_gateway`, `cognition`, `gateway-dispatch` and
+> **Licensing note.** `cupolas`, `language-policy`, `cognition`, `gateway-dispatch` and
 > `canary` use the same AGPL v3 + Apache 2.0 dual license as the rest of the
 > Airymax platform
 > (SPDX: `AGPL-3.0-or-later OR Apache-2.0`). `memoryrovol` is **not**
@@ -124,13 +124,13 @@ the assembling daemon is not mounted, never stubbed.
                                      │  ops dispatch · weak symbols · submodule pin
                                      ▼
    Product pieces (products/):
-   ┌──────────────────┬────────────────────────────────────────────┐
-   │ memoryrovol      │ AgentRT runtime (AIRY_WITH_MEMORYROVOL)    │
-   │ cupolas          │ gateway / daemons (each security boundary) │
-   │ lang_gateway     │ CoreLoopThree (are_ops_get_lang_gw)        │
-   │ cognition        │ daemon startup (ops-injected strategy)     │
-   │ gateway-dispatch │ gateway_d build-time assembly (dispatch)   │
-   └──────────────────┴────────────────────────────────────────────┘
+   ┌──────────────────┬─────────────────────────────────────────────┐
+   │ memoryrovol      │ AgentRT runtime (AIRY_WITH_MEMORYROVOL)     │
+   │ cupolas          │ gateway / daemons (each security boundary)  │
+   │ language-policy  │ CoreLoopThree (are_ops_get_language_policy) │
+   │ cognition        │ daemon startup (ops-injected strategy)      │
+   │ gateway-dispatch │ gateway_d build-time assembly (dispatch)    │
+   └──────────────────┴─────────────────────────────────────────────┘
 ```
 
 ### memoryrovol — Commercial Memory Provider
@@ -169,23 +169,23 @@ Enforcement Point (PEP)** through a local cache.
   emission).
 - **License**: AGPL v3 + Apache 2.0.
 
-### lang_gateway — Inference Language Gateway
+### language-policy — Inference Language Policy
 
-`lang_gateway` manages the full lifecycle of inference language. User input
-never reaches the model directly: the gateway canonicalizes it into an
+`language-policy` manages the full lifecycle of inference language. User input
+never reaches the model directly: the policy canonicalizes it into an
 internal Canonical Data Format and routes it to the right model across three
 phases — Phase 1 (pre-decision: signal extraction + multi-factor routing),
 Phase 2 (inference: system-prompt language constraint + input transformation),
 and Phase 3 (post-inference: language-drift detection + terminology
 consistency + paraphrase polish). A per-model profile
 (`lang_ratio = zh_tokens / en_tokens`) is calibrated asynchronously through
-`llm_d`'s `count_tokens` RPC; if `llm_d` is unavailable the gateway degrades
+`llm_d`'s `count_tokens` RPC; if `llm_d` is unavailable the policy degrades
 to heuristic routing without blocking the main path.
 
 - **Contract**: the data-type contract and the ops injection table live in the
-  mechanism kernel (`airy_lang_gw_ops.h`); kernel consumers dispatch through
-  `are_ops_get_lang_gw()` and never depend on this module's headers directly.
-- **Upstream**: `airy_rt.h` and the kernel-side `airy_lang_gw_ops.h` contract.
+  mechanism kernel (`airy_language_policy_ops.h`); kernel consumers dispatch through
+  `are_ops_get_language_policy()` and never depend on this module's headers directly.
+- **Upstream**: `airy_rt.h` and the kernel-side `airy_language_policy_ops.h` contract.
 - **Downstream**: CoreLoopThree (the mechanism core) when the policy is
   present; the kernel degrades gracefully when it is not.
 - **License**: AGPL v3 + Apache 2.0.
@@ -258,9 +258,9 @@ the surrounding management repository **does not apply** to that submodule.
 - Git ≥ 2.30 (with submodule support).
 - For `memoryrovol` (only when linking into AgentRT): CMake 3.20+, a
   C11 compiler, and a valid MemoryRovol License Key.
-- For `cupolas`, `lang_gateway` and `cognition`: a C11 compiler; the modules
+- For `cupolas`, `language-policy` and `cognition`: a C11 compiler; the modules
   are consumed by the AgentRT build as CMake targets (`airy_cupolas`,
-  `airy_lang_gateway`, `airy_cognition_strategy`).
+  `airy_language_policy`, `airy_cognition_strategy`).
 
 ### Clone with submodules
 
@@ -311,7 +311,7 @@ runtime transparently fall back to the open-source L1/L2 built-in provider
 - **Leaf repository** (`memoryrovol`): its integration branch is
   `dev/hubs-01`; `main` is the release snapshot. The submodule is pinned to an
   exact commit so that every checkout of this repository is reproducible.
-- **Directly-tracked modules** (`cupolas`, `lang_gateway`, `cognition`):
+- **Directly-tracked modules** (`cupolas`, `language-policy`, `cognition`):
   versioned in lock-step with this repository.
 
 ## License
@@ -345,7 +345,7 @@ You may choose **either** license at your option — not both, not neither.
 | Just learning or researching | **Either** | Both permit personal use |
 
 > **Note**: This dual-license guide applies to the **management repository**
-> and the `cupolas/` / `lang_gateway/` / `cognition/` modules. The
+> and the `cupolas/` / `language-policy/` / `cognition/` modules. The
 > `memoryrovol/` submodule
 > is **NOT** covered by this guide — it is governed by the SPHARX Commercial
 > EULA v1.0 and requires a separate License Key. See
@@ -359,7 +359,7 @@ the management-repository license above does not override them:
 | Module | License | SPDX |
 |--------|---------|------|
 | `cupolas/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
-| `lang_gateway/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
+| `language-policy/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `cognition/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `gateway-dispatch/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |
 | `canary/` | AGPL v3 + Apache 2.0 (dual) | `AGPL-3.0-or-later OR Apache-2.0` |

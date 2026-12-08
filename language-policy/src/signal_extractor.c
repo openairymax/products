@@ -3,14 +3,14 @@
 
 /**
  * @file signal_extractor.c
- * @brief 推理语言网关 Phase 1：信号提取（语言检测/任务分类/上下文估算）。
+ * @brief 推理语言策略 Phase 1：信号提取（语言检测/任务分类/上下文估算）。
  *
  * 纯本地启发式实现，零 LLM 调用、零外部依赖。策略可经关键词表与阈值
  * 调整，后续升级为 ML 分类器不改变公共 API（airy_lang_detect /
  * airy_lang_classify_task）。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 
 #include <ctype.h>

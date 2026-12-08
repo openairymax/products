@@ -3,14 +3,14 @@
 
 /**
  * @file canonical.h
- * @brief 推理语言网关内部数据结构与共享工具（非公共 API，不安装）。
+ * @brief 推理语言策略内部数据结构与共享工具（非公共 API，不安装）。
  */
 
-#ifndef AIRY_RT_CORELOOPTHREE_LANG_GATEWAY_CANONICAL_H
-#define AIRY_RT_CORELOOPTHREE_LANG_GATEWAY_CANONICAL_H
+#ifndef AIRY_RT_CORELOOPTHREE_LANGUAGE_POLICY_CANONICAL_H
+#define AIRY_RT_CORELOOPTHREE_LANGUAGE_POLICY_CANONICAL_H
 
 #include "airy_rt.h"
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "platform.h"
 
 #include <stddef.h>
@@ -42,11 +42,11 @@ extern "C" {
 #define AIRY_LANG_RATIO_HIGH_DEFAULT 1.35
 #define AIRY_LANG_RATIO_LOW_DEFAULT 0.85
 
-/** 网关实例（内部权威定义）。prof_lock 单锁保护全部可变状态；
+/** 策略实例（内部权威定义）。prof_lock 单锁保护全部可变状态；
  * profiles_path/llm_socket/阈值在 create 后不可变，免锁。ratio_high/
  * ratio_low 为画像缺失阈值时的种子值（B6-3）：运行时路由只读画像内
  * 阈值，改画像即改阈值（V6.3 同源同值）。 */
-struct airy_lang_gateway {
+struct airy_language_policy {
     char profiles_path[512];
     char llm_socket[256];
     double ratio_high;
@@ -78,7 +78,7 @@ struct airy_lang_gateway {
     uint64_t drift_detected;
 };
 
-_Static_assert(sizeof(((struct airy_lang_gateway *)0)->profiles) ==
+_Static_assert(sizeof(((struct airy_language_policy *)0)->profiles) ==
                    AIRY_LANG_PROFILE_MAX * sizeof(airy_model_profile_t),
                "profiles capacity must match AIRY_LANG_PROFILE_MAX");
 
@@ -93,14 +93,14 @@ uint32_t airy_lang_chinese_count(const char *text);
 /** 统计 ASCII 字符个数。 */
 uint32_t airy_lang_ascii_count(const char *text);
 
-/* 画像持久化（calibrator.c 实现，lang_gateway.c create 时加载）。
+/* 画像持久化（calibrator.c 实现，language_policy.c create 时加载）。
  * load 返回 AIRY_EOK / AIRY_EINVAL（坏 JSON）/ AIRY_EOVERFLOW（越界整批拒绝）。 */
-int profiles_load(struct airy_lang_gateway *gw);
-int profiles_save(struct airy_lang_gateway *gw);
+int profiles_load(struct airy_language_policy *lp);
+int profiles_save(struct airy_language_policy *lp);
 
 /* 画像写入并同时登记样本数（公开 set_profile 无样本上下文，登记 0 =
  * 来源未知，统计侧按样本不足呈现，不伪造充足）。 */
-airy_err_t lang_prof_store(struct airy_lang_gateway *gw,
+airy_err_t lang_prof_store(struct airy_language_policy *lp,
                           const airy_model_profile_t *profile, uint32_t samples);
 
 /* 族的合并比率（D-3）：多模型样本池化后 sum_zh / sum_en；分母非正返回 0。 */
@@ -113,11 +113,11 @@ double cal_confidence(uint32_t samples, double dev);
 /* 校准后台 worker（calibrator.c 实现，B6-2）：post 投递校准回合（懒启动
  * 线程）；stop 置停机并 join。回合上界 = list_models + 每模型 ≤4 次
  * count_tokens RPC（单次 AIRY_LANG_RPC_TIMEOUT_MS），模型间响应停机。 */
-void cal_worker_post(struct airy_lang_gateway *gw);
-void cal_worker_stop(struct airy_lang_gateway *gw);
+void cal_worker_post(struct airy_language_policy *lp);
+void cal_worker_stop(struct airy_language_policy *lp);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* AIRY_RT_CORELOOPTHREE_LANG_GATEWAY_CANONICAL_H */
+#endif /* AIRY_RT_CORELOOPTHREE_LANGUAGE_POLICY_CANONICAL_H */

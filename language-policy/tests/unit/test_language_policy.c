@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
 /*
- * test_lang_gateway.c - 推理语言网关单元测试
+ * test_language_policy.c - 推理语言策略单元测试
  *
  * 覆盖：语言检测、任务分类、多因子路由决策（含 V6.3 阈值画像化）、
- * System Prompt 注入、网关 process（Canonical Data Format）、输出后处理
+ * System Prompt 注入、策略 process（Canonical Data Format）、输出后处理
  * （标签解析/漂移/术语）、画像 set/get、指令计数 tick、token 估算、
  * 真实 RPC 校准链路（置信度导出/阈值继承）、校准后台 worker 异步化。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "airy_ipc_ops.h"
 
 #include "airy_memory.h"
@@ -222,9 +222,9 @@ static void test_system_prompt(void)
     AIRY_FREE(prompt);
 }
 
-static void test_gateway_process(void)
+static void test_language_policy_process(void)
 {
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.recalibrate_interval = 3;
@@ -233,10 +233,10 @@ static void test_gateway_process(void)
     cfg.profiles_path = "/tmp/airy_t_lg_gw.json";
     remove(cfg.profiles_path);
 
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "gateway create", "网关创建失败");
-    if (!gw)
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "language policy create", "策略创建失败");
+    if (!lp)
         return;
 
     airy_model_profile_t p;
@@ -248,14 +248,14 @@ static void test_gateway_process(void)
     p.lang_ratio = 1.82;
     p.lang_confidence = 0.87;
     p.calibrated_at = 1700000000ULL;
-    CHECK(airy_lang_gateway_set_profile(gw, &p) == AIRY_EOK,
-          "gateway set profile", "画像写入失败");
+    CHECK(airy_language_policy_set_profile(lp, &p) == AIRY_EOK,
+          "language policy set profile", "画像写入失败");
 
     airy_canonical_request_t *req = NULL;
-    CHECK(airy_lang_gateway_process(gw, "请解释梯度下降算法", "gpt-4o-test", 0,
+    CHECK(airy_language_policy_process(lp, "请解释梯度下降算法", "gpt-4o-test", 0,
                                     &req) == AIRY_EOK &&
               req != NULL,
-          "gateway process", "网关处理失败");
+          "language policy process", "策略处理失败");
     if (req) {
         CHECK(req->request_id && req->request_id[0], "request id",
               "request_id 缺失");
@@ -267,80 +267,80 @@ static void test_gateway_process(void)
               "语言约束 prompt 缺失");
         CHECK(req->telemetry_json && strstr(req->telemetry_json, "reasoning_lang"),
               "telemetry", "遥测缺失");
-        airy_lang_gateway_free_canonical(req);
+        airy_language_policy_free_canonical(req);
     }
 
     /* 画像查询 */
     airy_model_profile_t got;
     memset(&got, 0, sizeof(got));
-    CHECK(airy_lang_gateway_get_profile(gw, "gpt-4o-test", &got) == AIRY_EOK &&
+    CHECK(airy_language_policy_get_profile(lp, "gpt-4o-test", &got) == AIRY_EOK &&
               got.lang_ratio == 1.82,
-          "gateway get profile", "画像读取失败");
+          "language policy get profile", "画像读取失败");
 
     /* 指令计数触发重校准（llm_d 不可用 → 降级，但计数归零 + 返回 1） */
-    CHECK(airy_lang_gateway_tick(gw) == 0, "tick no trigger", "前两次不应触发");
-    CHECK(airy_lang_gateway_tick(gw) == 0, "tick no trigger 2", "第三次前不应触发");
-    int triggered = airy_lang_gateway_tick(gw);
+    CHECK(airy_language_policy_tick(lp) == 0, "tick no trigger", "前两次不应触发");
+    CHECK(airy_language_policy_tick(lp) == 0, "tick no trigger 2", "第三次前不应触发");
+    int triggered = airy_language_policy_tick(lp);
     CHECK(triggered == 1, "tick triggers recalibrate",
           "达到阈值应触发重校准（llm_d 不可用时降级）");
 
     char *stats = NULL;
-    CHECK(airy_lang_gateway_stats(gw, &stats) == AIRY_EOK && stats &&
+    CHECK(airy_language_policy_stats(lp, &stats) == AIRY_EOK && stats &&
               strstr(stats, "\"process_count\":1") &&
               strstr(stats, "\"profile_count\":1") &&
               strstr(stats, "\"model_id\":\"gpt-4o-test\"") &&
               strstr(stats, "\"provider\":\"openai\"") &&
               strstr(stats, "\"lang_confidence\":0.870") &&
               strstr(stats, "\"calibrated_at\":1700000000"),
-          "gateway stats", "校准状态不可判读");
+          "language policy stats", "校准状态不可判读");
     AIRY_FREE(stats);
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     remove(cfg.profiles_path);
 }
 
 static void test_post_process(void)
 {
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
-    airy_lang_gateway_t *gw = NULL;
-    airy_lang_gateway_create(&cfg, &gw);
-    if (!gw)
+    airy_language_policy_t *lp = NULL;
+    airy_language_policy_create(&cfg, &lp);
+    if (!lp)
         return;
 
     /* 标签解析：剥离 thinking，取 answer */
     char *out = NULL;
     const char *raw = "<thinking>Let me analyze.</thinking>\n<answer>根据分析，答案是42。</answer>";
-    CHECK(airy_lang_gateway_post_process(gw, raw, AIRY_LANG_ZH, &out) == AIRY_EOK &&
+    CHECK(airy_language_policy_post_process(lp, raw, AIRY_LANG_ZH, &out) == AIRY_EOK &&
               out && strstr(out, "42") && !strstr(out, "<thinking>"),
           "post process tags", "标签解析失败");
     AIRY_FREE(out);
 
     /* 术语替换：overfitting → 过拟合 */
     const char *eng = "The model suffers from overfitting.";
-    CHECK(airy_lang_gateway_post_process(gw, eng, AIRY_LANG_ZH, &out) == AIRY_EOK &&
+    CHECK(airy_language_policy_post_process(lp, eng, AIRY_LANG_ZH, &out) == AIRY_EOK &&
               out && strstr(out, "过拟合"),
           "post process glossary", "术语表未生效");
     AIRY_FREE(out);
 
     /* 原死配置表项（中文长于英文曾被运行时守卫静默跳过）：X-macro 化后
      * 编译期保证替换不增长，替换应真实生效 */
-    CHECK(airy_lang_gateway_post_process(gw, "The embedding layer.", AIRY_LANG_ZH, &out) ==
+    CHECK(airy_language_policy_post_process(lp, "The embedding layer.", AIRY_LANG_ZH, &out) ==
                   AIRY_EOK &&
               out && strstr(out, "嵌入") && !strstr(out, "embedding"),
           "post process glossary embedding", "embedding→嵌入 应生效（原死配置）");
     AIRY_FREE(out);
 
     /* 无标签原始文本原样通过 */
-    CHECK(airy_lang_gateway_post_process(gw, "  你好   世界  ", AIRY_LANG_ZH, &out) ==
+    CHECK(airy_language_policy_post_process(lp, "  你好   世界  ", AIRY_LANG_ZH, &out) ==
                   AIRY_EOK &&
               out && strstr(out, "你好") && strstr(out, "世界") &&
               !strstr(out, "    "),
           "post process normalize", "空白归一失败");
     AIRY_FREE(out);
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
 }
 
 static void test_estimate_tokens(void)
@@ -359,15 +359,15 @@ static void test_profile_capacity(void)
     const char *path = "/tmp/airy_t_lg_cap.json";
     remove(path);
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.profiles_path = path;
 
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "capacity create", "容量测试网关创建失败");
-    if (!gw)
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "capacity create", "容量测试策略创建失败");
+    if (!lp)
         return;
 
     int full = 1;
@@ -376,7 +376,7 @@ static void test_profile_capacity(void)
         memset(&p, 0, sizeof(p));
         snprintf(p.model_id, sizeof(p.model_id), "m%d", i);
         p.lang_ratio = 1.0;
-        if (airy_lang_gateway_set_profile(gw, &p) != AIRY_EOK) {
+        if (airy_language_policy_set_profile(lp, &p) != AIRY_EOK) {
             full = 0;
             break;
         }
@@ -386,10 +386,10 @@ static void test_profile_capacity(void)
     airy_model_profile_t extra;
     memset(&extra, 0, sizeof(extra));
     snprintf(extra.model_id, sizeof(extra.model_id), "overflow-model");
-    CHECK(airy_lang_gateway_set_profile(gw, &extra) == AIRY_EOVERFLOW,
+    CHECK(airy_language_policy_set_profile(lp, &extra) == AIRY_EOVERFLOW,
           "capacity overflow fail-fast", "第 33 条画像应显式拒绝而非静默截断");
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     remove(path);
 }
 
@@ -397,7 +397,7 @@ static void test_profile_capacity(void)
  * 正常文件读回 lang_confidence（save/load 同源）；坏 JSON 显式拒绝。 */
 static void test_profiles_load(void)
 {
-    /* 33 条越界文件 → 整批拒绝，网关空画像启动 */
+    /* 33 条越界文件 → 整批拒绝，策略空画像启动 */
     const char *path = "/tmp/airy_t_lg_ovf.json";
     FILE *fp = fopen(path, "wb");
     CHECK(fp != NULL, "overflow file open", "临时文件创建失败");
@@ -409,19 +409,19 @@ static void test_profiles_load(void)
         fclose(fp);
     }
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.profiles_path = path;
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "overflow create survives", "越界文件不应阻断网关创建");
-    if (gw) {
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "overflow create survives", "越界文件不应阻断策略创建");
+    if (lp) {
         airy_model_profile_t got;
         memset(&got, 0, sizeof(got));
-        CHECK(airy_lang_gateway_get_profile(gw, "m0", &got) == AIRY_ERR_NOT_FOUND,
+        CHECK(airy_language_policy_get_profile(lp, "m0", &got) == AIRY_ERR_NOT_FOUND,
               "overflow batch rejected", "越界画像应整批拒绝而非部分加载");
-        airy_lang_gateway_destroy(gw);
+        airy_language_policy_destroy(lp);
     }
     remove(path);
 
@@ -439,22 +439,22 @@ static void test_profiles_load(void)
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.profiles_path = path;
-    gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
+    lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
           "valid file load", "合法画像文件加载失败");
-    if (gw) {
+    if (lp) {
         airy_model_profile_t got;
         memset(&got, 0, sizeof(got));
-        CHECK(airy_lang_gateway_get_profile(gw, "cm", &got) == AIRY_EOK &&
+        CHECK(airy_language_policy_get_profile(lp, "cm", &got) == AIRY_EOK &&
                   got.lang_confidence == 0.66 && got.lang_ratio == 1.4 &&
                   got.ratio_high == 1.35 && got.ratio_low == 0.85,
               "confidence roundtrip",
               "lang_confidence 应读回持久化值；旧版文件无阈值应以种子回填（V6.3）");
-        airy_lang_gateway_destroy(gw);
+        airy_language_policy_destroy(lp);
     }
     remove(path);
 
-    /* 坏 JSON → 拒绝使用，网关空画像启动 */
+    /* 坏 JSON → 拒绝使用，策略空画像启动 */
     path = "/tmp/airy_t_lg_bad.json";
     fp = fopen(path, "wb");
     CHECK(fp != NULL, "bad file open", "临时文件创建失败");
@@ -465,15 +465,15 @@ static void test_profiles_load(void)
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.profiles_path = path;
-    gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "bad json survives", "坏文件不应阻断网关创建");
-    if (gw) {
+    lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "bad json survives", "坏文件不应阻断策略创建");
+    if (lp) {
         airy_model_profile_t got;
         memset(&got, 0, sizeof(got));
-        CHECK(airy_lang_gateway_get_profile(gw, "cm", &got) == AIRY_ERR_NOT_FOUND,
+        CHECK(airy_language_policy_get_profile(lp, "cm", &got) == AIRY_ERR_NOT_FOUND,
               "bad json rejected", "坏 JSON 应整批拒绝");
-        airy_lang_gateway_destroy(gw);
+        airy_language_policy_destroy(lp);
     }
     remove(path);
 }
@@ -533,32 +533,32 @@ static void test_calibrate_real_chain(void)
     const char *path = "/tmp/airy_t_lg_cal.json";
     remove(path);
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.llm_socket = "/tmp/airy_t_lg_ct.sock";
     cfg.profiles_path = path;
 
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "calibrate chain create", "网关创建失败");
-    if (!gw) {
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "calibrate chain create", "策略创建失败");
+    if (!lp) {
         are_ops_set_ipc(NULL);
         return;
     }
 
-    CHECK(airy_lang_gateway_calibrate(gw, "m1") == AIRY_EOK,
+    CHECK(airy_language_policy_calibrate(lp, "m1") == AIRY_EOK,
           "calibrate via rpc", "真实 RPC 链路校准失败");
 
     airy_model_profile_t p;
     memset(&p, 0, sizeof(p));
-    CHECK(airy_lang_gateway_get_profile(gw, "m1", &p) == AIRY_EOK &&
+    CHECK(airy_language_policy_get_profile(lp, "m1", &p) == AIRY_EOK &&
               p.lang_ratio > 1.19 && p.lang_ratio < 1.21,
           "calibrate ratio measured", "lang_ratio 应为主备样本均值比 1.2");
     CHECK(p.lang_confidence == 1.0, "calibrate confidence converged",
           "主备样本一致（ratio 同为 1.2）时置信度应为上限 1.0");
     CHECK(p.ratio_high == 1.35 && p.ratio_low == 0.85,
-          "calibrate seeds thresholds", "新画像阈值应以网关种子为初值（V6.3）");
+          "calibrate seeds thresholds", "新画像阈值应以策略种子为初值（V6.3）");
     CHECK(p.native_lang == AIRY_LANG_EN && p.calibrated_at > 0,
           "calibrate native and time", "family=Other 应推断英文原生且时间戳有效");
 
@@ -568,17 +568,17 @@ static void test_calibrate_real_chain(void)
     snprintf(tuned.model_id, sizeof(tuned.model_id), "%s", "m1");
     tuned.ratio_high = 2.0;
     tuned.ratio_low = 0.5;
-    CHECK(airy_lang_gateway_set_profile(gw, &tuned) == AIRY_EOK,
+    CHECK(airy_language_policy_set_profile(lp, &tuned) == AIRY_EOK,
           "calibrate set tuned", "注入调优阈值失败");
-    CHECK(airy_lang_gateway_calibrate(gw, "m1") == AIRY_EOK,
+    CHECK(airy_language_policy_calibrate(lp, "m1") == AIRY_EOK,
           "calibrate again", "二次校准失败");
     airy_model_profile_t after;
     memset(&after, 0, sizeof(after));
-    CHECK(airy_lang_gateway_get_profile(gw, "m1", &after) == AIRY_EOK &&
+    CHECK(airy_language_policy_get_profile(lp, "m1", &after) == AIRY_EOK &&
               after.ratio_high == 2.0 && after.ratio_low == 0.5,
           "calibrate inherits thresholds", "重校准应继承既有画像阈值（V6.3 防重置）");
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     are_ops_set_ipc(NULL);
     remove(path);
 }
@@ -590,7 +590,7 @@ static void test_async_calibrate(void)
     ops.rpc_call = slow_rpc_call;
     are_ops_set_ipc(&ops);
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 1;
     cfg.recalibrate_interval = 1;
@@ -598,11 +598,11 @@ static void test_async_calibrate(void)
     cfg.profiles_path = "/tmp/airy_t_lg_async.json";
 
     uint64_t t0 = airy_time_wall_ms();
-    airy_lang_gateway_t *gw = NULL;
-    int crc = airy_lang_gateway_create(&cfg, &gw);
+    airy_language_policy_t *lp = NULL;
+    int crc = airy_language_policy_create(&cfg, &lp);
     uint64_t create_ms = airy_time_wall_ms() - t0;
-    CHECK(crc == AIRY_EOK && gw != NULL, "async create ok", "网关创建失败");
-    if (!gw) {
+    CHECK(crc == AIRY_EOK && lp != NULL, "async create ok", "策略创建失败");
+    if (!lp) {
         are_ops_set_ipc(NULL);
         return;
     }
@@ -613,7 +613,7 @@ static void test_async_calibrate(void)
     airy_sleep_ms(400);
 
     t0 = airy_time_wall_ms();
-    int trig = airy_lang_gateway_tick(gw);
+    int trig = airy_language_policy_tick(lp);
     uint64_t tick_ms = airy_time_wall_ms() - t0;
     CHECK(trig == 1, "async tick triggers", "到期 tick 应返回 1");
     CHECK(tick_ms < 150, "async tick nonblocking",
@@ -622,7 +622,7 @@ static void test_async_calibrate(void)
     /* 等 worker 完成第二回合，destroy join 应即时返回 */
     airy_sleep_ms(400);
     t0 = airy_time_wall_ms();
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     uint64_t destroy_ms = airy_time_wall_ms() - t0;
     CHECK(destroy_ms < 500, "async destroy joins",
           "destroy 应 join worker 而非长时间阻塞或悬挂");
@@ -720,31 +720,31 @@ static void test_calibrate_family(void)
     const char *path = "/tmp/airy_t_lg_fam.json";
     remove(path);
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.llm_socket = "/tmp/airy_t_lg_fam.sock";
     cfg.profiles_path = path;
 
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "family create", "网关创建失败");
-    if (!gw) {
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "family create", "策略创建失败");
+    if (!lp) {
         are_ops_set_ipc(NULL);
         return;
     }
 
     uint32_t n = 0;
-    CHECK(airy_lang_gateway_calibrate_all(gw, &n) == AIRY_EOK && n == 3,
+    CHECK(airy_language_policy_calibrate_all(lp, &n) == AIRY_EOK && n == 3,
           "family calibrate all", "三族模型应全部校准成功");
 
     airy_model_profile_t gpt, cla, lla;
     memset(&gpt, 0, sizeof(gpt));
     memset(&cla, 0, sizeof(cla));
     memset(&lla, 0, sizeof(lla));
-    CHECK(airy_lang_gateway_get_profile(gw, "gpt-4o-fam", &gpt) == AIRY_EOK &&
-              airy_lang_gateway_get_profile(gw, "claude-3-fam", &cla) == AIRY_EOK &&
-              airy_lang_gateway_get_profile(gw, "llama-3-fam", &lla) == AIRY_EOK,
+    CHECK(airy_language_policy_get_profile(lp, "gpt-4o-fam", &gpt) == AIRY_EOK &&
+              airy_language_policy_get_profile(lp, "claude-3-fam", &cla) == AIRY_EOK &&
+              airy_language_policy_get_profile(lp, "llama-3-fam", &lla) == AIRY_EOK,
           "family profiles present", "三族画像应全部落库");
     CHECK(strcmp(gpt.provider, "openai") == 0 &&
               strcmp(cla.provider, "anthropic") == 0 &&
@@ -759,14 +759,14 @@ static void test_calibrate_family(void)
           "family labels", "family 归属错误");
 
     char *stats = NULL;
-    CHECK(airy_lang_gateway_stats(gw, &stats) == AIRY_EOK && stats &&
+    CHECK(airy_language_policy_stats(lp, &stats) == AIRY_EOK && stats &&
               strstr(stats, "\"lang_samples\":2") &&
               strstr(stats, "\"lang_status\":\"ok\"") &&
               strstr(stats, "\"provider\":\"meta\""),
           "family stats samples", "统计应登记样本量 2 并标注 ok");
     AIRY_FREE(stats);
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     are_ops_set_ipc(NULL);
     remove(path);
 }
@@ -783,46 +783,46 @@ static void test_calibrate_insufficient(void)
     const char *path = "/tmp/airy_t_lg_ins.json";
     remove(path);
 
-    airy_lang_gateway_config_t cfg;
+    airy_language_policy_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.auto_calibrate_on_create = 0;
     cfg.llm_socket = "/tmp/airy_t_lg_ins.sock";
     cfg.profiles_path = path;
 
-    airy_lang_gateway_t *gw = NULL;
-    CHECK(airy_lang_gateway_create(&cfg, &gw) == AIRY_EOK && gw != NULL,
-          "insufficient create", "网关创建失败");
-    if (!gw) {
+    airy_language_policy_t *lp = NULL;
+    CHECK(airy_language_policy_create(&cfg, &lp) == AIRY_EOK && lp != NULL,
+          "insufficient create", "策略创建失败");
+    if (!lp) {
         are_ops_set_ipc(NULL);
         return;
     }
 
     uint32_t n = 0;
-    CHECK(airy_lang_gateway_calibrate_all(gw, &n) == AIRY_EOK && n == 1,
+    CHECK(airy_language_policy_calibrate_all(lp, &n) == AIRY_EOK && n == 1,
           "insufficient calibrate", "主样本成功即可产出画像");
 
     airy_model_profile_t p;
     memset(&p, 0, sizeof(p));
-    CHECK(airy_lang_gateway_get_profile(gw, "llama-partial", &p) == AIRY_EOK &&
+    CHECK(airy_language_policy_get_profile(lp, "llama-partial", &p) == AIRY_EOK &&
               p.lang_confidence == 0.0 &&
               p.lang_ratio > 1.49 && p.lang_ratio < 1.51,
           "insufficient confidence zero", "样本不足应置 0 置信度而非 0.5");
 
     char *stats = NULL;
-    CHECK(airy_lang_gateway_stats(gw, &stats) == AIRY_EOK && stats &&
+    CHECK(airy_language_policy_stats(lp, &stats) == AIRY_EOK && stats &&
               strstr(stats, "\"lang_samples\":1") &&
               strstr(stats, "\"lang_status\":\"insufficient\""),
           "insufficient status label", "统计应显式标注样本不足（N=1<2）");
     AIRY_FREE(stats);
 
-    airy_lang_gateway_destroy(gw);
+    airy_language_policy_destroy(lp);
     are_ops_set_ipc(NULL);
     remove(path);
 }
 
 int main(void)
 {
-    printf("=== lang_gateway unit tests ===\n");
+    printf("=== language-policy unit tests ===\n");
 
     test_detect_language();
     test_classify_task();
@@ -832,7 +832,7 @@ int main(void)
     test_route_no_profile();
     test_route_threshold_from_profile();
     test_system_prompt();
-    test_gateway_process();
+    test_language_policy_process();
     test_post_process();
     test_estimate_tokens();
     test_profile_capacity();
@@ -842,6 +842,6 @@ int main(void)
     test_calibrate_insufficient();
     test_async_calibrate();
 
-    printf("=== lang_gateway: %d passed, %d failed ===\n", g_pass, g_fail);
+    printf("=== language-policy: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
 }

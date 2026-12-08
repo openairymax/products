@@ -3,7 +3,7 @@
 
 /**
  * @file lang_router.c
- * @brief 推理语言网关 Phase 1：多因子路由决策引擎。
+ * @brief 推理语言策略 Phase 1：多因子路由决策引擎。
  *
  * 决策链（优先级从高到低，可解释/可观测）：
  *   1. 硬规则层（不可逾越）：文化/政策类任务 → 强制中文推理与输出
@@ -20,7 +20,7 @@
  * 怎么答"的体验一致性；推理语言可在不牺牲体验的前提下按 token 效率切换。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 #include "airy_memory.h"
 

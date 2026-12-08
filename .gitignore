@@ -29,8 +29,8 @@
 # ---------------------------------------------------------------------------
 !cupolas
 !cupolas/**
-!lang_gateway
-!lang_gateway/**
+!language-policy
+!language-policy/**
 !cognition
 !cognition/**
 # 0.1.19 刀H：gateway_d 派发面迁出 agentrt/gateway/src/biz

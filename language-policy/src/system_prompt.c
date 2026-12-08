@@ -3,7 +3,7 @@
 
 /**
  * @file system_prompt.c
- * @brief 推理语言网关 Phase 2：语言约束 System Prompt 注入。
+ * @brief 推理语言策略 Phase 2：语言约束 System Prompt 注入。
  *
  * System Prompt 注入是"推理语言策略"的强制载体：向模型请求首条 system
  * 消息注入 <thinking>/<answer> 双标签契约与语言约束（内部推理语言、最终
@@ -12,7 +12,7 @@
  * 接入时以独立模块实现，不在此处保留占位实现。
  */
 
-#include "lang_gateway.h"
+#include "language_policy.h"
 #include "canonical.h"
 #include "airy_memory.h"
 
