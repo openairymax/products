@@ -224,6 +224,20 @@ static airy_err_t dome_bootstrap(const char *daemon_name, int pep_mode)
      * (idempotent). Audit logs, sockets and agent child logs live under it. */
     airy_paths_init();
 
+    /* PDP 本体的凭据金库是硬前提：无口令且未显式开发放行时在引导前拒绝。
+     * 必须在 daemon_security_init 之前判定——该层初始化成功后即短路，重试
+     * 无法重新打开已失败的金库，只会在半初始化状态上继续跑。PEP 不持有
+     * 本地金库（凭证经 PDP RPC 取得），不适用此检查。 */
+    if (!pep_mode && !dome_empty_ok()) {
+        char pass[256];
+        if (!dome_pass(pass, sizeof(pass))) {
+            SVC_LOG_ERROR("dome_bootstrap: %s not set — refusing to start '%s' "
+                          "(set it, or opt in for development with %s=1)",
+                          DOME_VAULT_PASSWORD_ENV, daemon_name, DOME_EMPTY_OK_ENV);
+            return AIRY_ERR_PERMISSION_DENIED;
+        }
+    }
+
     /* P3.15 ACC-DT16: explicitly initialize the daemon_security layer
      * (non-NULL config). The dome owns the policy: the cupolas vault provider
      * is injected here and the mechanism core holds no backend dependency. */
