@@ -1,4 +1,4 @@
-# Airymax 产品层 — 产品件聚合
+# Airymax 产品层 — 策略件与业务面聚合
 
 > Airymax AI 智能体运行时平台的**产品件聚合仓**。将平台中承载「策略」与「业务
 > 形态面」的模块 —— 商业 MemoryRovol 记忆提供者、`cupolas` 安全穹顶、推理语言
@@ -13,21 +13,32 @@
 
 ## 概述
 
-**Products 管理仓**（`products/`）是 Airymax 平台的**产品件聚合路径**。它聚合
-承载*策略*与*业务形态面*的模块 —— 由 AgentRT 机制核加载、分派或装配的
-可替换载荷 —— 并使其与机制核保持物理分离：
+**Products 管理仓**（`products/`）是 Airymax 平台的**策略件与业务面聚合仓**。
+它聚合承载*策略*或*业务形态面*的模块 —— 由 AgentRT 机制核加载、分派或装配的
+可替换载荷 —— 并使其与机制核保持物理分离。客户端面与交付编排留在
+[`sdk/`](../sdk)，不在本仓。
 
-- **memoryrovol** —— 商业 L3/L4 记忆提供者（闭源）。
+按职责分为三组：
+
+**安全治理**
+
 - **cupolas** —— 安全穹顶：沙箱隔离、RBAC/ABAC 权限裁决、输入净化、审计追踪，
   以及动态策略引擎（策略决策点 PDP）。
+- **canary** —— 金丝雀自演进门控：五态状态机、爆炸半径护栏、叠加清单与熔断
+  开关，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。
+
+**推理认知**
+
 - **language-policy** —— 推理语言策略：推理语言全生命周期管理（信号提取、多因子
   模型路由、System Prompt 语言约束、输出后处理）。
 - **cognition** —— 认知策略载荷：分发、规划、协调、审查、意图策略，由 daemon
   启动期注入。
+
+**接入与记忆**
+
 - **gateway-dispatch** —— 网关派发面：统一能力派发、命名空间转发、协议后端、
-   PEP 裁定缓存，嵌入式装配进 `gateway_d`。
-- **canary** —— 金丝雀自演进门控：五态状态机、爆炸半径护栏、叠加清单与熔断
-   开关，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。
+  PEP 裁定缓存，嵌入式装配进 `gateway_d`。
+- **memoryrovol** —— 商业 L3/L4 记忆提供者（闭源）。
 
 本仓遵循平台的**机制 / 策略分离**原则：机制核位于
 [`agentrt/`](../agentrt)（atoms · commons · daemons · gateway · heapstore ·
@@ -35,7 +46,8 @@ protocols · tools），而策略形态的模块位于本仓，并通过稳定�
 弱符号桥、submodule 固定）接入。策略模块可被替换、升级或移除而不触碰内核；内核
 保留内置回退，在策略模块缺席时仍保持可用。
 
-与 [`sdk/`](../sdk) —— 纯叶子聚合 —— 不同，`products/` 有意混合三种聚合形态：
+与 [`sdk/`](../sdk)（纯叶子聚合，承载客户端面与交付编排）不同，`products/`
+有意混合三种聚合形态：
 
 - **submodule 叶子**（`memoryrovol`）—— 闭源独立仓库，固定到精确 commit，默认
   不随仓拉取。
@@ -72,14 +84,14 @@ products/                       # 本管理仓（AGPL v3 + Apache 2.0）
 
 ## 策略模块
 
-| 模块 | 形态 | 位置 | 许可证 | 说明 |
-|------|------|------|--------|------|
-| **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0（专有） | 商业闭源记忆提供者，实现 L3（结构层）与 L4（模式层）记忆。 |
-| **cupolas** | 直接追踪 | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。由原叶子仓吸收并入本仓，历史保留。 |
-| **language-policy** | 直接追踪 | `language-policy/` | AGPL v3 + Apache 2.0 | 推理语言策略（`airy_language_policy`）—— 将自然语言输入标准化并路由至合适的模型。 |
-| **cognition** | 直接追踪 | `cognition/` | AGPL v3 + Apache 2.0 | 认知策略载荷（`airy_cognition_strategy`）—— 分发、规划、协调、审查、意图策略，注入 daemon。 |
-| **gateway-dispatch** | 直接追踪（嵌入式） | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | 网关派发面（`airy_gateway_dispatch`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
-| **canary** | 直接追踪 | `canary/` | AGPL v3 + Apache 2.0 | 金丝雀自演化门控（`airy_canary`）—— 五态机、爆炸半径守卫、带 base SHA-256 的 overlay manifest 与四通道 kill switch。纯机制，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。 |
+| 模块 | 职责组 | 形态 | 位置 | 许可证 | 说明 |
+|------|--------|------|------|--------|------|
+| **cupolas** | 安全治理 | 直接追踪 | `cupolas/` | AGPL v3 + Apache 2.0 | 应用语义安全层：四层内生安全 + 动态策略引擎（策略决策点 PDP）。由原叶子仓吸收并入本仓，历史保留。 |
+| **canary** | 安全治理 | 直接追踪 | `canary/` | AGPL v3 + Apache 2.0 | 金丝雀自演化门控（`airy_canary`）—— 五态机、爆炸半径守卫、带 base SHA-256 的 overlay manifest 与四通道 kill switch。纯机制，由 `cupolas` 经 `dpolicy_canary_ops_t` 挂载。 |
+| **language-policy** | 推理认知 | 直接追踪 | `language-policy/` | AGPL v3 + Apache 2.0 | 推理语言策略（`airy_language_policy`）—— 将自然语言输入标准化并路由至合适的模型。 |
+| **cognition** | 推理认知 | 直接追踪 | `cognition/` | AGPL v3 + Apache 2.0 | 认知策略载荷（`airy_cognition_strategy`）—— 分发、规划、协调、审查、意图策略，注入 daemon。 |
+| **gateway-dispatch** | 接入与记忆 | 直接追踪（嵌入式） | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | 网关派发面（`airy_gateway_dispatch`）—— 统一能力派发、命名空间转发、MCP/OpenAI/A2A 后端与 PEP 裁定缓存，仅由 `gateway_d` 装配。 |
+| **memoryrovol** | 接入与记忆 | 子模块 | `memoryrovol/` | SPHARX EULA v1.0（专有） | 商业闭源记忆提供者，实现 L3（结构层）与 L4（模式层）记忆。 |
 
 > **许可证说明。** `cupolas`、`language-policy`、`cognition`、`gateway-dispatch` 与
 > `canary` 采用与

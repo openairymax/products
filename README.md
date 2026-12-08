@@ -1,4 +1,4 @@
-# Airymax Products — Product Piece Aggregation
+# Airymax Products — Policy-Piece & Business-Face Aggregation
 
 > Product-piece aggregation repository for the Airymax AI Agent Runtime
 > Platform. Collects the platform's policy modules and business form faces —
@@ -15,28 +15,39 @@
 
 ## Overview
 
-The **Products management repository** (`products/`) is the **policy-module
-aggregation path** of the Airymax platform. It aggregates the modules that
-carry *policy* — the replaceable, policy-shaped payloads that the AgentRT
-mechanism core loads or dispatches to — and keeps them physically separate
-from the mechanism kernel:
+The **Products management repository** (`products/`) is the **policy-piece and
+business-face aggregation repository** of the Airymax platform. It aggregates
+the modules that carry *policy* or a *business form face* — the replaceable
+payloads that the AgentRT mechanism core loads, dispatches to or assembles —
+and keeps them physically separate from the mechanism kernel. Client surfaces
+and delivery orchestration stay in [`sdk/`](../sdk), not here.
 
-- **memoryrovol** — the commercial L3/L4 memory provider (closed-source).
+By responsibility, the pieces fall into three groups:
+
+**Security governance**
+
 - **cupolas** — the security dome: sandbox isolation, RBAC/ABAC permission
   adjudication, input sanitization, audit tracing, and the dynamic policy
   engine (Policy Decision Point).
+- **canary** — the canary self-evolution gate: five-state machine, blast radius
+  guard, overlay manifest and kill switch, mounted by `cupolas` through
+  `dpolicy_canary_ops_t`.
+
+**Inference & cognition**
+
 - **language-policy** — the inference language policy: inference-language
   lifecycle management (signal extraction, multi-factor model routing,
   system-prompt language constraint, output post-processing).
 - **cognition** — the cognitive strategy payloads: dispatch, planning,
   coordination, review, and intent strategies, injected into the daemons at
   startup.
+
+**Access & memory**
+
 - **gateway-dispatch** — the gateway dispatch: unified capability dispatch,
   namespace forwarding, protocol backends and the PEP verdict cache, embedded
   into `gateway_d`.
-- **canary** — the canary self-evolution gate: five-state machine, blast radius
-  guard, overlay manifest and kill switch, mounted by `cupolas` through
-  `dpolicy_canary_ops_t`.
+- **memoryrovol** — the commercial L3/L4 memory provider (closed-source).
 
 This repository follows the platform's **mechanism / policy separation**
 principle: the mechanism kernel lives in
@@ -47,8 +58,9 @@ submodule pins). A policy module can be swapped, upgraded or dropped without
 touching the kernel; the kernel keeps a built-in fallback so it stays
 functional when a policy module is absent.
 
-Unlike the developer surface in [`sdk/`](../sdk) — which is a pure leaf
-aggregation — `products/` mixes three aggregation styles on purpose:
+Unlike [`sdk/`](../sdk) — which aggregates client surfaces and delivery
+orchestration as a pure leaf — `products/` mixes three aggregation styles on
+purpose:
 
 - **submodule leaf** (`memoryrovol`) — a closed-source repository pinned to an
   exact commit and never fetched implicitly.
@@ -88,14 +100,14 @@ products/                       # this management repository (AGPL v3 + Apache 2
 
 ## Policy Modules
 
-| Module | Kind | Location | License | Description |
-|--------|------|----------|---------|-------------|
-| **memoryrovol** | submodule | `memoryrovol/` | SPHARX EULA v1.0 (proprietary) | Commercial closed-source memory provider implementing the L3 (Structure) and L4 (Pattern) memory layers. |
-| **cupolas** | direct | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). Tracked in-tree; its former leaf repository was absorbed with history preserved. |
-| **language-policy** | direct | `language-policy/` | AGPL v3 + Apache 2.0 | Inference language policy (`airy_language_policy`) — canonicalizes natural-language input and routes it to the right model. |
-| **cognition** | direct | `cognition/` | AGPL v3 + Apache 2.0 | Cognitive strategy payloads (`airy_cognition_strategy`) — dispatch, planning, coordination, review and intent strategies injected into the daemons. |
-| **gateway-dispatch** | direct (embedded) | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | Gateway dispatch (`airy_gateway_dispatch`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
-| **canary** | direct | `canary/` | AGPL v3 + Apache 2.0 | Canary self-evolution gate (`airy_canary`) — five-state machine, blast radius guard, overlay manifest with base SHA-256 and a four-channel kill switch. Mechanism only; mounted by `cupolas` through `dpolicy_canary_ops_t`. |
+| Module | Group | Kind | Location | License | Description |
+|--------|-------|------|----------|---------|-------------|
+| **cupolas** | Security governance | direct | `cupolas/` | AGPL v3 + Apache 2.0 | Application-semantic security layer: four-layer inherent security plus the dynamic policy engine (Policy Decision Point). Tracked in-tree; its former leaf repository was absorbed with history preserved. |
+| **canary** | Security governance | direct | `canary/` | AGPL v3 + Apache 2.0 | Canary self-evolution gate (`airy_canary`) — five-state machine, blast radius guard, overlay manifest with base SHA-256 and a four-channel kill switch. Mechanism only; mounted by `cupolas` through `dpolicy_canary_ops_t`. |
+| **language-policy** | Inference & cognition | direct | `language-policy/` | AGPL v3 + Apache 2.0 | Inference language policy (`airy_language_policy`) — canonicalizes natural-language input and routes it to the right model. |
+| **cognition** | Inference & cognition | direct | `cognition/` | AGPL v3 + Apache 2.0 | Cognitive strategy payloads (`airy_cognition_strategy`) — dispatch, planning, coordination, review and intent strategies injected into the daemons. |
+| **gateway-dispatch** | Access & memory | direct (embedded) | `gateway-dispatch/` | AGPL v3 + Apache 2.0 | Gateway dispatch (`airy_gateway_dispatch`) — unified capability dispatch, namespace forwarding, MCP/OpenAI/A2A backends and the PEP verdict cache; assembled by `gateway_d` only. |
+| **memoryrovol** | Access & memory | submodule | `memoryrovol/` | SPHARX EULA v1.0 (proprietary) | Commercial closed-source memory provider implementing the L3 (Structure) and L4 (Pattern) memory layers. |
 
 > **Licensing note.** `cupolas`, `language-policy`, `cognition`, `gateway-dispatch` and
 > `canary` use the same AGPL v3 + Apache 2.0 dual license as the rest of the
