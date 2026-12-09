@@ -147,16 +147,20 @@ void *cupolas_memory_alloc_protected(size_t size, int prot)
 #endif
 }
 
-void cupolas_memory_free_protected(void *ptr)
+void cupolas_memory_free_protected(void *ptr, size_t size)
 {
     if (!ptr)
         return;
 
 #ifdef _WIN32
+    (void)size;
     VirtualFree(ptr, 0, MEM_RELEASE);
 #elif defined(__linux__) || defined(__APPLE__)
-    munmap(ptr, 4096);
+    /* 必须回传与 alloc 完全一致的映射长度，否则只解映射首 4096 字节、
+     * 其余页泄漏；munmap 允许长度非页对齐（内核向上取整）。 */
+    munmap(ptr, size);
 #else
+    (void)size;
     AIRY_FREE(ptr);
 #endif
 }

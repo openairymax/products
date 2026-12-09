@@ -269,11 +269,12 @@ void *cupolas_memory_alloc_protected(size_t size, int prot);
 
 /**
  * @brief Free protected memory
- * @param[in] ptr Memory pointer
+ * @param[in] ptr Memory pointer returned by cupolas_memory_alloc_protected
+ * @param[in] size Exact size passed to cupolas_memory_alloc_protected
  * @note Thread-safe: Safe to call from multiple threads
  * @reentrant No
  */
-void cupolas_memory_free_protected(void *ptr);
+void cupolas_memory_free_protected(void *ptr, size_t size);
 
 /**
  * @brief Enable control flow integrity
