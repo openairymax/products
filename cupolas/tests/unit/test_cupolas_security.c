@@ -21,6 +21,7 @@
 
 /* Include security headers */
 #include "../../src/security/cupolas_entitlements.h"
+#include "../../src/security/cupolas_entitlements_internal.h"
 #include "../../src/security/cupolas_error.h"
 #include "../../src/security/cupolas_network_security.h"
 #include "../../src/security/cupolas_runtime_protection.h"
@@ -313,6 +314,50 @@ void test_entitlements_module(void)
     TEST_ASSERT(valid_ret != 0, "ent_validity_null", "Null entitlements should be invalid");
 }
 
+/* 仲裁前置条件：未验签的 entitlements 不得放行任何 syscall/capability，
+ * 也不得提供资源上限；验签通过后才按声明放行。 */
+void test_entitlements_arbitration(void)
+{
+    printf("\n=== Entitlements Arbitration Tests ===\n");
+
+    const char *doc = "agent_id: test-agent\n"
+                      "version: \"1.0\"\n"
+                      "max_cpu_percent: 80\n"
+                      "allowed_syscalls: [read, write]\n"
+                      "allowed_capabilities: [net_bind]\n";
+
+    cupolas_entitlements_t *ent = NULL;
+    int rc = cupolas_entitlements_load_string(doc, &ent);
+    TEST_ASSERT(rc == CUPOLAS_ENT_OK && ent != NULL, "ent_arb_load",
+                "Entitlements should load");
+    if (rc != CUPOLAS_ENT_OK || !ent) {
+        return;
+    }
+
+    TEST_ASSERT(cupolas_entitlements_check_syscall(ent, "read") == 0, "ent_arb_syscall_unverified",
+                "Unverified entitlements must not grant syscalls");
+    TEST_ASSERT(cupolas_entitlements_check_capability(ent, "net_bind") == 0,
+                "ent_arb_cap_unverified", "Unverified entitlements must not grant capabilities");
+
+    cupolas_ent_resource_limits_t limits = {0};
+    TEST_ASSERT(cupolas_entitlements_get_resource_limits(ent, &limits) == CUPOLAS_ENT_DENIED,
+                "ent_arb_limits_unverified", "Unverified entitlements must not expose limits");
+
+    ent->is_verified = 1;
+    TEST_ASSERT(cupolas_entitlements_check_syscall(ent, "read") == 1, "ent_arb_syscall_allowed",
+                "Verified entitlements should grant declared syscalls");
+    TEST_ASSERT(cupolas_entitlements_check_syscall(ent, "execve") == 0, "ent_arb_syscall_denied",
+                "Undeclared syscalls must stay denied");
+    TEST_ASSERT(cupolas_entitlements_check_capability(ent, "net_bind") == 1, "ent_arb_cap_allowed",
+                "Verified entitlements should grant declared capabilities");
+    TEST_ASSERT(cupolas_entitlements_get_resource_limits(ent, &limits) == CUPOLAS_ENT_OK,
+                "ent_arb_limits_allowed", "Verified entitlements should expose limits");
+    TEST_ASSERT(limits.max_cpu_percent == 80, "ent_arb_limits_value",
+                "Resource limits should carry declared values");
+
+    cupolas_entitlements_free(ent);
+}
+
 /* ========================================================================
  * 5. Runtime Protection Module Tests
  * ======================================================================== */
@@ -479,6 +524,7 @@ int main(int argc, char *argv[])
     test_signature_module();
     test_vault_module();
     test_entitlements_module();
+    test_entitlements_arbitration();
     test_runtime_protection_module();
     test_network_security_module();
 

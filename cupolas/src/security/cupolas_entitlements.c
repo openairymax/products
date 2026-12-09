@@ -194,7 +194,7 @@ int cupolas_entitlements_check_net(cupolas_entitlements_t *entitlements, const c
 int cupolas_entitlements_check_ipc(cupolas_entitlements_t *entitlements, const char *target,
                                    const char *operation)
 {
-    if (!entitlements || !target || !operation)
+    if (!entitlements_verified_valid(entitlements) || !target || !operation)
         return 0;
 
     for (size_t i = 0; i < entitlements->info.ipc_count; i++) {
@@ -215,7 +215,7 @@ int cupolas_entitlements_check_ipc(cupolas_entitlements_t *entitlements, const c
 int cupolas_entitlements_check_syscall(cupolas_entitlements_t *entitlements,
                                        const char *syscall_name)
 {
-    if (!entitlements || !syscall_name)
+    if (!entitlements_verified_valid(entitlements) || !syscall_name)
         return 0;
 
     for (size_t i = 0; i < entitlements->info.syscall_count; i++) {
@@ -230,7 +230,7 @@ int cupolas_entitlements_check_syscall(cupolas_entitlements_t *entitlements,
 int cupolas_entitlements_check_capability(cupolas_entitlements_t *entitlements,
                                           const char *capability)
 {
-    if (!entitlements || !capability)
+    if (!entitlements_verified_valid(entitlements) || !capability)
         return 0;
 
     for (size_t i = 0; i < entitlements->info.cap_count; i++) {
@@ -268,6 +268,8 @@ int cupolas_entitlements_get_resource_limits(cupolas_entitlements_t *entitlement
 {
     if (!entitlements || !limits)
         return CUPOLAS_ENT_INVALID;
+    if (!entitlements_verified_valid(entitlements))
+        return CUPOLAS_ENT_DENIED;
 
     *limits = entitlements->info.resources;
     return CUPOLAS_ENT_OK;
@@ -276,7 +278,7 @@ int cupolas_entitlements_get_resource_limits(cupolas_entitlements_t *entitlement
 int cupolas_entitlements_check_resource(cupolas_entitlements_t *entitlements,
                                         const char *resource_type, uint64_t current_value)
 {
-    if (!entitlements || !resource_type)
+    if (!entitlements_verified_valid(entitlements) || !resource_type)
         return 0;
 
     cupolas_ent_resource_limits_t *limits = &entitlements->info.resources;
