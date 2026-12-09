@@ -170,7 +170,8 @@ int cupolas_sanitize_input(const char *input, char *output, size_t output_size);
  * @brief Execute command in isolated workbench
  * @param[in] command Command path (must not be NULL)
  * @param[in] argv Argument array (NULL-terminated, must not be NULL)
- * @param[out] exit_code Exit code output (may be NULL)
+ * @param[out] exit_code Exit code output (may be NULL); set to -1 when the
+ *             command did not start
  * @param[out] stdout_buf Standard output buffer (may be NULL)
  * @param[in] stdout_size Standard output buffer size
  * @param[out] stderr_buf Standard error buffer (may be NULL)

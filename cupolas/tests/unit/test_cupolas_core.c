@@ -318,7 +318,9 @@ static void test_cupolas_sanitize(void)
  * 必须由调用层兜底为 exit_code=-1 并安全释放结果。 */
 static void test_cupolas_execute_failure(void)
 {
-    assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
+    assert(cupolas_init(NULL, NULL) == cupolas_OK);
+    assert(cupolas_add_permission_rule("system", "command_execution", "workbench", 1,
+                                       1000000) == 0);
 
     char out[64] = {0};
     char err[64] = {0};
@@ -336,6 +338,32 @@ static void test_cupolas_execute_failure(void)
     cupolas_cleanup();
 
     TEST_PASS("cupolas_execute_failure");
+}
+
+/* 能力门：无放行规则的执行必须拒绝；PEP 模式不持有本地策略，
+ * 同样不提供本地执行路径。 */
+static void test_cupolas_execute_gate(void)
+{
+    char *argv[] = {(char *)"true", NULL};
+    int exit_code = 0;
+
+    assert(cupolas_init(NULL, NULL) == cupolas_OK);
+    assert(cupolas_add_permission_rule("system", "command_execution", "workbench", 0,
+                                       1000000) == 0);
+    exit_code = 0;
+    assert(cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0) ==
+           cupolas_ERR_PERMISSION_DENIED);
+    assert(exit_code == -1);
+    cupolas_cleanup();
+
+    assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
+    exit_code = 0;
+    assert(cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0) ==
+           cupolas_ERR_PERMISSION_DENIED);
+    assert(exit_code == -1);
+    cupolas_cleanup();
+
+    TEST_PASS("cupolas_execute_gate");
 }
 
 #ifndef _WIN32
@@ -356,7 +384,9 @@ static void *exec_long_sleep(void *arg)
  * BUSY，而不是在全局锁上等待前者结束。 */
 static void test_cupolas_execute_concurrent(void)
 {
-    assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
+    assert(cupolas_init(NULL, NULL) == cupolas_OK);
+    assert(cupolas_add_permission_rule("system", "command_execution", "workbench", 1,
+                                       1000000) == 0);
 
     exec_slot_t slot = {999, 999};
     pthread_t tid;
@@ -429,6 +459,7 @@ int main(int argc, char *argv[])
     test_cupolas_permission();
     test_cupolas_sanitize();
     test_cupolas_execute_failure();
+    test_cupolas_execute_gate();
 #ifndef _WIN32
     test_cupolas_execute_concurrent();
 #endif

@@ -490,6 +490,9 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
     if (!g_cupolas.initialized) {
         airy_mtx_unlock(&g_cupolas.lock);
         airy_rwlock_unlock(&g_cupolas.exec_lock);
+        if (exit_code) {
+            *exit_code = -1;
+        }
         CUPOLAS_LOG_ERROR("cupolas_execute_command: not initialized");
         return cupolas_ERR_STATE_ERROR;
     }
@@ -502,12 +505,34 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
         if (!g_cupolas.wb) {
             airy_mtx_unlock(&g_cupolas.lock);
             airy_rwlock_unlock(&g_cupolas.exec_lock);
+            if (exit_code) {
+                *exit_code = -1;
+            }
             return cupolas_ERR_OUT_OF_MEMORY;
         }
     }
     workbench_t *wb = g_cupolas.wb;
     audit_logger_t *audit = g_cupolas.audit;
+    permission_engine_t *perm = g_cupolas.perm;
     airy_mtx_unlock(&g_cupolas.lock);
+
+    /* 能力门：命令执行是特权操作，必须由本地策略引擎显式放行。
+     * 主体/动作/资源三元组与随包策略模板的 (system, command_execution,
+     * workbench) 授权对齐。PEP 模式不持有本地策略，也不提供绕过策略的
+     * 本地执行路径，无引擎或无规则一律拒绝（fail-closed）。 */
+    int gate =
+        perm ? permission_engine_check(perm, "system", "command_execution", "workbench", NULL) : 0;
+    if (gate != 1) {
+        if (exit_code) {
+            *exit_code = -1;
+        }
+        if (audit) {
+            audit_logger_log(audit, AUDIT_EVENT_PERMISSION, "system", "execute_command", command,
+                             "capability_gate", gate < 0 ? gate : cupolas_ERR_PERMISSION_DENIED);
+        }
+        airy_rwlock_unlock(&g_cupolas.exec_lock);
+        return gate < 0 ? gate : cupolas_ERR_PERMISSION_DENIED;
+    }
 
     char cmd_buffer[1024] = {0};
     size_t pos = snprintf(cmd_buffer, sizeof(cmd_buffer), "%s", command);
@@ -525,6 +550,9 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
                                  .timestamp = airy_time_ns()};
 
     if (guards_blocking(&guard_ctx)) {
+        if (exit_code) {
+            *exit_code = -1;
+        }
         if (audit) {
             audit_logger_log(audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command", command,
                              "guard_block", cupolas_ERR_PERMISSION_DENIED);
