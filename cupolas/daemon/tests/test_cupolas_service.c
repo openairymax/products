@@ -16,8 +16,8 @@
  *  - 统计：get_stats_json 真实计数键（permission_checks/sanitize_count）
  *  - 凭据金库：store/retrieve/delete 全链路往返 + 越权 retrieve →
  *    AIRY_ERR_PERMISSION_DENIED
- *  - 授权书：扁平 YAML 装载、syscall/capability 白名单精确裁决、
- *    未装载 → AIRY_ERR_STATE_ERROR fail-closed、坏路径 → AIRY_ERR_UNKNOWN
+ *  - 授权书：扁平 YAML 装载、未验签一律 fail-closed、未装载 →
+ *    AIRY_ERR_STATE_ERROR、坏路径 → AIRY_ERR_UNKNOWN
  *  - 状态防线：daemon_security_shutdown 后 vault → AIRY_ERR_STATE_ERROR
  */
 
@@ -257,20 +257,15 @@ static int t_svc_entl(void)
     remove(path);
     TEST_ASSERT(rc == AIRY_SUCCESS && lr.loaded == 1, "load");
 
+    /* 未验签的授权书一律不产生裁决效力（P1-20 fail-closed）。 */
     ec.kind = "syscall";
     ec.param1 = "read";
     TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) == AIRY_SUCCESS &&
-                er.allowed == 1, "syscall allow");
-    ec.param1 = "exec";
-    TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) == AIRY_SUCCESS &&
-                er.allowed == 0, "syscall not listed denied");
+                er.allowed == 0, "unsigned syscall denied");
     ec.kind = "capability";
     ec.param1 = "net.fs";
     TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) == AIRY_SUCCESS &&
-                er.allowed == 1, "capability allow");
-    ec.param1 = "disk.raw";
-    TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) == AIRY_SUCCESS &&
-                er.allowed == 0, "capability not listed denied");
+                er.allowed == 0, "unsigned capability denied");
     ec.kind = "unknown";
     ec.param1 = "x";
     TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) ==
