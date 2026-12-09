@@ -30,6 +30,7 @@
 
 #if !defined(_WIN32)
 #include <strings.h>
+#include <pthread.h>
 #endif
 
 #define TEST_PASS(name) printf("[PASS] %s\n", name)
@@ -311,6 +312,83 @@ static void test_cupolas_sanitize(void)
     TEST_PASS("cupolas_sanitize");
 }
 
+/* 执行失败路径：不存在的可执行文件不得让调用方读到未初始化结果。
+ * POSIX 下 execvp 失败以 127 退出（结果已填充）；Windows 下
+ * CreateProcess 失败使 workbench_execute 返回错误且不写结果，此时
+ * 必须由调用层兜底为 exit_code=-1 并安全释放结果。 */
+static void test_cupolas_execute_failure(void)
+{
+    assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
+
+    char out[64] = {0};
+    char err[64] = {0};
+    int exit_code = 0;
+    char *argv[] = {(char *)"airymax-no-such-binary-0xdead", NULL};
+    int ret = cupolas_execute_command("airymax-no-such-binary-0xdead", argv, &exit_code, out,
+                                      sizeof(out), err, sizeof(err));
+
+    if (ret == cupolas_OK) {
+        assert(exit_code != 0);
+    } else {
+        assert(exit_code == -1);
+    }
+
+    cupolas_cleanup();
+
+    TEST_PASS("cupolas_execute_failure");
+}
+
+#ifndef _WIN32
+typedef struct {
+    int ret;
+    int exit_code;
+} exec_slot_t;
+
+static void *exec_long_sleep(void *arg)
+{
+    exec_slot_t *slot = (exec_slot_t *)arg;
+    char *argv[] = {(char *)"sleep", (char *)"2", NULL};
+    slot->ret = cupolas_execute_command("sleep", argv, &slot->exit_code, NULL, 0, NULL, 0);
+    return NULL;
+}
+
+/* 并发执行：首个命令占用 workbench 时，第二个执行者必须立即收到
+ * BUSY，而不是在全局锁上等待前者结束。 */
+static void test_cupolas_execute_concurrent(void)
+{
+    assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
+
+    exec_slot_t slot = {999, 999};
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, exec_long_sleep, &slot) == 0);
+    airy_sleep_ms(100);
+
+    char *argv[] = {(char *)"true", NULL};
+    uint64_t start = airy_time_ms();
+    int exit_code = 0;
+    int ret = 0;
+    for (int i = 0; i < 50; i++) {
+        ret = cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0);
+        if (ret == cupolas_ERROR_BUSY) {
+            break;
+        }
+        airy_sleep_ms(10);
+    }
+    uint64_t elapsed = airy_time_ms() - start;
+
+    assert(pthread_join(tid, NULL) == 0);
+    assert(slot.ret == cupolas_OK);
+    assert(slot.exit_code == 0);
+    assert(ret == cupolas_ERROR_BUSY);
+    assert(exit_code == -1);
+    assert(elapsed < 1000);
+
+    cupolas_cleanup();
+
+    TEST_PASS("cupolas_execute_concurrent");
+}
+#endif
+
 /* ============================================================================
  * 主测试入口
  * ============================================================================ */
@@ -350,6 +428,10 @@ int main(int argc, char *argv[])
     test_cupolas_init_cleanup();
     test_cupolas_permission();
     test_cupolas_sanitize();
+    test_cupolas_execute_failure();
+#ifndef _WIN32
+    test_cupolas_execute_concurrent();
+#endif
 
     printf("\n========================================\n");
     printf("All tests passed!\n");

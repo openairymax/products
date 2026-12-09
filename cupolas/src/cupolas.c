@@ -81,6 +81,10 @@ static struct {
     workbench_t *wb;
     audit_logger_t *audit;
     airy_mtx_t lock;
+    /* 执行面读写锁：命令执行持读锁（可并发），cleanup 持写锁回收
+     * workbench。目的是让阻塞的子进程等待不再占用 lock，从而不阻塞
+     * 其他执行者或审计落账。 */
+    airy_rwlock_t exec_lock;
 } g_cupolas = {0};
 
 /* N3 fix: DCLP guards the concurrent cupolas_init() entry.
@@ -116,6 +120,7 @@ static int cupolas_init_fail(const char *what, airy_err_t *error)
     cupolas_init_reclaim();
 
     airy_mtx_unlock(&g_cupolas.lock);
+    airy_rwlock_destroy(&g_cupolas.exec_lock);
     airy_mtx_destroy(&g_cupolas.lock);
 
     atomic_store_32(&g_cupolas_init_state, 0, memory_order_seq_cst);
@@ -178,6 +183,16 @@ static int cupolas_init_ex(const char *config_path, airy_err_t *error, int with_
             *error = AIRY_ERR_IO;
         CUPOLAS_LOG_ERROR("cupolas_init: mutex init failed");
 
+        atomic_store_32(&g_cupolas_init_state, 0, memory_order_seq_cst);
+        return cupolas_ERR_UNKNOWN;
+    }
+
+    if (airy_rwlock_init(&g_cupolas.exec_lock) != 0) {
+        if (error)
+            *error = AIRY_ERR_IO;
+        CUPOLAS_LOG_ERROR("cupolas_init: exec rwlock init failed");
+
+        airy_mtx_destroy(&g_cupolas.lock);
         atomic_store_32(&g_cupolas_init_state, 0, memory_order_seq_cst);
         return cupolas_ERR_UNKNOWN;
     }
@@ -248,6 +263,8 @@ void cupolas_cleanup(void)
     }
 
     CUPOLAS_LOG_INFO("cupolas_cleanup: shutting down security dome...");
+    /* 写锁等待所有在途命令执行退出后再回收 workbench，避免 UAF。 */
+    airy_rwlock_wrlock(&g_cupolas.exec_lock);
     airy_mtx_lock(&g_cupolas.lock);
 
     if (g_cupolas.audit) {
@@ -281,7 +298,9 @@ void cupolas_cleanup(void)
 
     g_cupolas.initialized = 0;
     airy_mtx_unlock(&g_cupolas.lock);
+    airy_rwlock_unlock(&g_cupolas.exec_lock);
 
+    airy_rwlock_destroy(&g_cupolas.exec_lock);
     airy_mtx_destroy(&g_cupolas.lock);
 
     atomic_store_32(&g_cupolas_init_state, 0, memory_order_seq_cst);
@@ -462,12 +481,33 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
         return cupolas_ERR_INVALID_PARAM;
     }
 
+    if (airy_rwlock_rdlock(&g_cupolas.exec_lock) != 0) {
+        CUPOLAS_LOG_ERROR("cupolas_execute_command: exec lock unavailable");
+        return cupolas_ERR_STATE_ERROR;
+    }
+
     airy_mtx_lock(&g_cupolas.lock);
     if (!g_cupolas.initialized) {
         airy_mtx_unlock(&g_cupolas.lock);
+        airy_rwlock_unlock(&g_cupolas.exec_lock);
         CUPOLAS_LOG_ERROR("cupolas_execute_command: not initialized");
         return cupolas_ERR_STATE_ERROR;
     }
+
+    workbench_config_t wbcfg;
+    workbench_default_config(&wbcfg);
+
+    if (!g_cupolas.wb) {
+        g_cupolas.wb = workbench_create(&wbcfg);
+        if (!g_cupolas.wb) {
+            airy_mtx_unlock(&g_cupolas.lock);
+            airy_rwlock_unlock(&g_cupolas.exec_lock);
+            return cupolas_ERR_OUT_OF_MEMORY;
+        }
+    }
+    workbench_t *wb = g_cupolas.wb;
+    audit_logger_t *audit = g_cupolas.audit;
+    airy_mtx_unlock(&g_cupolas.lock);
 
     char cmd_buffer[1024] = {0};
     size_t pos = snprintf(cmd_buffer, sizeof(cmd_buffer), "%s", command);
@@ -485,56 +525,55 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
                                  .timestamp = airy_time_ns()};
 
     if (guards_blocking(&guard_ctx)) {
-        if (g_cupolas.audit) {
-            audit_logger_log(g_cupolas.audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command",
-                             command, "guard_block", cupolas_ERR_PERMISSION_DENIED);
+        if (audit) {
+            audit_logger_log(audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command", command,
+                             "guard_block", cupolas_ERR_PERMISSION_DENIED);
         }
-        airy_mtx_unlock(&g_cupolas.lock);
+        airy_rwlock_unlock(&g_cupolas.exec_lock);
         return cupolas_ERR_PERMISSION_DENIED;
     }
 
-    workbench_config_t wbcfg;
-    workbench_default_config(&wbcfg);
+    /* 结果零初始化：workbench_execute 在 spawn 失败时返回错误且不写
+     * result，调用方必须先判返回值，失败时不得读取结果字段。 */
+    workbench_result_t result = {0};
+    int ret = workbench_execute(wb, command, argv, &result);
 
-    if (!g_cupolas.wb) {
-        g_cupolas.wb = workbench_create(&wbcfg);
-        if (!g_cupolas.wb) {
-            airy_mtx_unlock(&g_cupolas.lock);
-            return cupolas_ERR_OUT_OF_MEMORY;
+    if (ret == cupolas_OK || ret == cupolas_ERROR_TIMEOUT) {
+        if (exit_code) {
+            *exit_code = result.exit_code;
         }
-    }
 
-    workbench_result_t result;
-    int ret = workbench_execute(g_cupolas.wb, command, argv, &result);
+        if (stdout_buf && stdout_size > 0 && result.stdout_data) {
+            AIRY_STRNCPY_TERM(stdout_buf, result.stdout_data, stdout_size);
+        }
 
-    if (exit_code) {
-        *exit_code = result.exit_code;
-    }
-
-    if (stdout_buf && stdout_size > 0 && result.stdout_data) {
-        AIRY_STRNCPY_TERM(stdout_buf, result.stdout_data, stdout_size);
-    }
-
-    if (stderr_buf && stderr_size > 0 && result.stderr_data) {
-        AIRY_STRNCPY_TERM(stderr_buf, result.stderr_data, stderr_size);
+        if (stderr_buf && stderr_size > 0 && result.stderr_data) {
+            AIRY_STRNCPY_TERM(stderr_buf, result.stderr_data, stderr_size);
+        }
+    } else if (exit_code) {
+        *exit_code = -1;
     }
 
     workbench_result_free(&result);
 
-    if (g_cupolas.audit) {
-        audit_logger_log(g_cupolas.audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command",
-                         command, NULL, ret);
+    if (audit) {
+        audit_logger_log(audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command", command, NULL,
+                         ret);
     }
 
-    airy_mtx_unlock(&g_cupolas.lock);
+    airy_rwlock_unlock(&g_cupolas.exec_lock);
     return ret;
 }
 
 void cupolas_flush_audit_log(void)
 {
-    if (!g_cupolas.initialized || !g_cupolas.audit) {
+    if (airy_rwlock_rdlock(&g_cupolas.exec_lock) != 0) {
         return;
     }
 
-    audit_logger_flush(g_cupolas.audit);
+    if (g_cupolas.initialized && g_cupolas.audit) {
+        audit_logger_flush(g_cupolas.audit);
+    }
+
+    airy_rwlock_unlock(&g_cupolas.exec_lock);
 }
