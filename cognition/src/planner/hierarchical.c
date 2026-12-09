@@ -104,7 +104,7 @@ static airy_err_t hierarchical_plan_func(const airy_intent_t * intent,
     hierarchical_data_t *data = (hierarchical_data_t *)context;
 
     airy_task_plan_t *plan;
-    SAFE_MALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
+    SAFE_CALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
     if (!plan)
         AIRY_RET_ERR(AIRY_ENOMEM);
 

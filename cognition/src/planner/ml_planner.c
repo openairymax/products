@@ -238,7 +238,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
     }
 
     airy_task_plan_t *plan;
-    SAFE_MALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
+    SAFE_CALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
     if (!plan) {
         AIRY_LOG_ERROR("ML planner: plan allocation failed");
         AIRY_RET_ERR(AIRY_ENOMEM);
@@ -254,7 +254,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
         AIRY_RET_ERR(AIRY_ENOMEM);
     }
 
-    SAFE_MALLOC_ARRAY(plan->task_plan_nodes, subtask_count + 2, sizeof(airy_task_node_t *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_nodes, subtask_count + 2, sizeof(airy_task_node_t *));
     if (!plan->task_plan_nodes && subtask_count > 0) {
         AIRY_LOG_ERROR("ML planner: task_plan_nodes allocation failed (count=%zu)", subtask_count + 2);
         AIRY_FREE(plan->task_plan_id);
@@ -287,7 +287,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
 
     for (size_t i = 0; i < subtask_count; i++) {
         airy_task_node_t *node;
-        SAFE_MALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
         if (!node) {
             AIRY_LOG_ERROR("ML planner: node allocation failed at step %zu", i);
             goto cleanup_nodes;
@@ -336,7 +336,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
             if (in_parallel_group && (int)i > my_group_start) {
 
                 size_t dep_count = 1 + (size_t)my_group_start;
-                SAFE_MALLOC_ARRAY(node->task_node_depends_on, dep_count, sizeof(char *));
+                SAFE_CALLOC_ARRAY(node->task_node_depends_on, dep_count, sizeof(char *));
                 if (node->task_node_depends_on) {
                     node->task_node_depends_count = dep_count;
 
@@ -366,7 +366,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
                 }
             } else {
 
-                SAFE_MALLOC_ARRAY(node->task_node_depends_on, 1, sizeof(char *));
+                SAFE_CALLOC_ARRAY(node->task_node_depends_on, 1, sizeof(char *));
                 if (node->task_node_depends_on) {
                     node->task_node_depends_count = 1;
                     node->task_node_depends_on[0] =
@@ -387,7 +387,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
         plan->task_plan_node_count++;
     }
 
-    SAFE_MALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
     if (plan->task_plan_entry_points && plan->task_plan_node_count > 0) {
         plan->task_plan_entry_count = 1;
         plan->task_plan_entry_points[0] = AIRY_STRDUP(plan->task_plan_nodes[0]->task_node_id);
@@ -395,7 +395,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
 
     if (needs_verify && subtask_count > 0) {
         airy_task_node_t *verify_node;
-        SAFE_MALLOC_ARRAY(verify_node, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(verify_node, 1, sizeof(airy_task_node_t));
         if (verify_node) {
             char verify_id[128];
             snprintf(verify_id, sizeof(verify_id), "%s_verify", plan_id);
@@ -403,7 +403,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
             verify_node->task_node_agent_role = AIRY_STRDUP("verifier");
             verify_node->task_node_timeout_ms = 10000;
             verify_node->task_node_priority = 255;
-            SAFE_MALLOC_ARRAY(verify_node->task_node_depends_on, 1, sizeof(char *));
+            SAFE_CALLOC_ARRAY(verify_node->task_node_depends_on, 1, sizeof(char *));
             if (verify_node->task_node_depends_on) {
                 verify_node->task_node_depends_count = 1;
                 verify_node->task_node_depends_on[0] = AIRY_STRDUP(
@@ -433,7 +433,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
 
     if (complexity >= 5 && subtask_count >= 4) {
         airy_task_node_t *qa_node;
-        SAFE_MALLOC_ARRAY(qa_node, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(qa_node, 1, sizeof(airy_task_node_t));
         if (qa_node) {
             char qa_id[128];
             snprintf(qa_id, sizeof(qa_id), "%s_quality_gate", plan_id);
@@ -441,7 +441,7 @@ static airy_err_t ml_planner_rule_based_plan(const airy_intent_t *intent,
             qa_node->task_node_agent_role = AIRY_STRDUP("quality_assurance");
             qa_node->task_node_timeout_ms = 8000;
             qa_node->task_node_priority = 254;
-            SAFE_MALLOC_ARRAY(qa_node->task_node_depends_on, 1, sizeof(char *));
+            SAFE_CALLOC_ARRAY(qa_node->task_node_depends_on, 1, sizeof(char *));
             if (qa_node->task_node_depends_on) {
                 qa_node->task_node_depends_count = 1;
                 qa_node->task_node_depends_on[0] = AIRY_STRDUP(
@@ -502,12 +502,12 @@ airy_plan_strategy_t *airy_plan_ml_create(const char *model_path, airy_llm_servi
 {
 
     airy_plan_strategy_t *strat;
-    SAFE_MALLOC_ARRAY(strat, 1, sizeof(airy_plan_strategy_t));
+    SAFE_CALLOC_ARRAY(strat, 1, sizeof(airy_plan_strategy_t));
     if (!strat)
         return NULL;
 
     ml_planner_data_t *data;
-    SAFE_MALLOC_ARRAY(data, 1, sizeof(ml_planner_data_t));
+    SAFE_CALLOC_ARRAY(data, 1, sizeof(ml_planner_data_t));
     if (!data) {
         AIRY_FREE(strat);
         AIRY_ERROR_NULL(AIRY_ERR_INVALID_PARAM, "null parameter");

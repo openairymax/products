@@ -192,7 +192,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
     }
 
     airy_task_plan_t *plan;
-    SAFE_MALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
+    SAFE_CALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
     if (!plan) {
         AIRY_LOG_ERROR("reflective: plan allocation failed");
         AIRY_RET_ERR(AIRY_ENOMEM);
@@ -213,7 +213,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
     if (!aligned)
         total++;
 
-    SAFE_MALLOC_ARRAY(plan->task_plan_nodes, total, sizeof(airy_task_node_t *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_nodes, total, sizeof(airy_task_node_t *));
     if (!plan->task_plan_nodes && total > 0) {
         AIRY_LOG_ERROR("reflective: task_plan_nodes allocation failed (count=%zu)", total);
         AIRY_FREE(plan->task_plan_id);
@@ -223,7 +223,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
 
     for (size_t i = 0; i < parsed_count; i++) {
         airy_task_node_t *node;
-        SAFE_MALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
         if (!node) {
             AIRY_LOG_WARN("reflective: node allocation failed at step %zu, skipping", i);
             continue;
@@ -252,7 +252,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
             parsed_nodes[i].priority > 0 ? parsed_nodes[i].priority : (int)(200 - i * 15);
 
         if (parsed_nodes[i].depends_on_count > 0) {
-            SAFE_MALLOC_ARRAY(node->task_node_depends_on, parsed_nodes[i].depends_on_count,
+            SAFE_CALLOC_ARRAY(node->task_node_depends_on, parsed_nodes[i].depends_on_count,
                               sizeof(char *));
             if (node->task_node_depends_on) {
                 node->task_node_depends_count = (uint32_t)parsed_nodes[i].depends_on_count;
@@ -279,7 +279,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
 
     if (!audit_passed) {
         airy_task_node_t *cn;
-        SAFE_MALLOC_ARRAY(cn, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(cn, 1, sizeof(airy_task_node_t));
         if (cn) {
             char cid[256];
             snprintf(cid, sizeof(cid), "%s_correction", plan_id);
@@ -288,7 +288,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
             cn->task_node_timeout_ms = 20000;
             cn->task_node_priority = 250;
             if (plan->task_plan_node_count > 2) {
-                SAFE_MALLOC_ARRAY(cn->task_node_depends_on, 1, sizeof(char *));
+                SAFE_CALLOC_ARRAY(cn->task_node_depends_on, 1, sizeof(char *));
                 if (cn->task_node_depends_on) {
                     cn->task_node_depends_count = 1;
                     cn->task_node_depends_on[0] = AIRY_STRDUP(
@@ -307,7 +307,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
 
     if (!aligned) {
         airy_task_node_t *rn;
-        SAFE_MALLOC_ARRAY(rn, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(rn, 1, sizeof(airy_task_node_t));
         if (rn) {
             char rid[256];
             snprintf(rid, sizeof(rid), "%s_realignment", plan_id);
@@ -316,7 +316,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
             rn->task_node_timeout_ms = 15000;
             rn->task_node_priority = 254;
             if (plan->task_plan_node_count > 2) {
-                SAFE_MALLOC_ARRAY(rn->task_node_depends_on, 1, sizeof(char *));
+                SAFE_CALLOC_ARRAY(rn->task_node_depends_on, 1, sizeof(char *));
                 if (rn->task_node_depends_on) {
                     rn->task_node_depends_count = 1;
                     rn->task_node_depends_on[0] = AIRY_STRDUP(
@@ -332,7 +332,7 @@ airy_err_t llm_build_dynamic_plan(reflective_context_t *ctx, const airy_intent_t
         }
     }
 
-    SAFE_MALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
     if (plan->task_plan_entry_points && plan->task_plan_node_count > 0) {
         plan->task_plan_entry_count = 1;
         plan->task_plan_entry_points[0] = AIRY_STRDUP(plan->task_plan_nodes[0]->task_node_id);
@@ -349,7 +349,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
 {
 
     airy_task_plan_t *plan;
-    SAFE_MALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
+    SAFE_CALLOC_ARRAY(plan, 1, sizeof(airy_task_plan_t));
     if (!plan)
         return NULL;
 
@@ -363,7 +363,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
     }
 
     size_t nc = 5 + (audit_passed ? 0 : 1) + (aligned ? 0 : 1);
-    SAFE_MALLOC_ARRAY(plan->task_plan_nodes, nc, sizeof(airy_task_node_t *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_nodes, nc, sizeof(airy_task_node_t *));
     if (!plan->task_plan_nodes) {
         AIRY_FREE(plan->task_plan_id);
         AIRY_FREE(plan);
@@ -383,7 +383,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
 
     for (int s = 0; s < 5; s++) {
         airy_task_node_t *node;
-        SAFE_MALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(node, 1, sizeof(airy_task_node_t));
         if (!node) {
             AIRY_LOG_WARN("reflective: fallback node allocation failed at step %d", s);
             break;
@@ -408,7 +408,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
         node->task_node_priority = defaults[s].pri;
 
         if (s > 0) {
-            SAFE_MALLOC_ARRAY(node->task_node_depends_on, 1, sizeof(char *));
+            SAFE_CALLOC_ARRAY(node->task_node_depends_on, 1, sizeof(char *));
             if (node->task_node_depends_on) {
                 node->task_node_depends_count = 1;
                 node->task_node_depends_on[0] =
@@ -420,7 +420,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
 
     if (!audit_passed) {
         airy_task_node_t *cn;
-        SAFE_MALLOC_ARRAY(cn, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(cn, 1, sizeof(airy_task_node_t));
         if (cn) {
             char cid[256];
             snprintf(cid, sizeof(cid), "%s_reaudit", plan_id);
@@ -428,7 +428,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
             cn->task_node_agent_role = AIRY_STRDUP("corrector");
             cn->task_node_timeout_ms = 20000;
             cn->task_node_priority = 250;
-            SAFE_MALLOC_ARRAY(cn->task_node_depends_on, 1, sizeof(char *));
+            SAFE_CALLOC_ARRAY(cn->task_node_depends_on, 1, sizeof(char *));
             if (cn->task_node_depends_on && plan->task_plan_node_count > 0) {
                 cn->task_node_depends_count = 1;
                 cn->task_node_depends_on[0] = AIRY_STRDUP(
@@ -440,7 +440,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
 
     if (!aligned) {
         airy_task_node_t *rn;
-        SAFE_MALLOC_ARRAY(rn, 1, sizeof(airy_task_node_t));
+        SAFE_CALLOC_ARRAY(rn, 1, sizeof(airy_task_node_t));
         if (rn) {
             char rid[256];
             snprintf(rid, sizeof(rid), "%s_realign", plan_id);
@@ -448,7 +448,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
             rn->task_node_agent_role = AIRY_STRDUP("realigner");
             rn->task_node_timeout_ms = 15000;
             rn->task_node_priority = 254;
-            SAFE_MALLOC_ARRAY(rn->task_node_depends_on, 1, sizeof(char *));
+            SAFE_CALLOC_ARRAY(rn->task_node_depends_on, 1, sizeof(char *));
             if (rn->task_node_depends_on && plan->task_plan_node_count > 0) {
                 rn->task_node_depends_count = 1;
                 rn->task_node_depends_on[0] = AIRY_STRDUP(
@@ -458,7 +458,7 @@ airy_task_plan_t *build_fallback_plan(const airy_intent_t *intent, reflective_co
         }
     }
 
-    SAFE_MALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
+    SAFE_CALLOC_ARRAY(plan->task_plan_entry_points, 1, sizeof(char *));
     if (plan->task_plan_entry_points && plan->task_plan_node_count > 0) {
         plan->task_plan_entry_count = 1;
         plan->task_plan_entry_points[0] = AIRY_STRDUP(plan->task_plan_nodes[0]->task_node_id);
