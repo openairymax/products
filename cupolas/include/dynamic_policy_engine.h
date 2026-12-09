@@ -104,12 +104,16 @@ int dpolicy_engine_remove_rule(dpolicy_engine_t *engine, const char *rule_id);
 int dpolicy_engine_update_rule(dpolicy_engine_t *engine, const char *rule_id,
                                const dpolicy_rule_t *new_rule);
 
+/* 求值：返回权威裁决。条件规则（effect=CONDITIONAL 或带 condition_json）
+ * 因条件求值未启用而无法判定，命中即按 DENY fail-closed，绝不返回
+ * DPOLICY_EFFECT_CONDITIONAL。 */
 dpolicy_effect_t dpolicy_engine_evaluate(dpolicy_engine_t *engine, const char *subject,
                                          const char *action, const char *resource,
                                          const char *context_json);
 
 /* overlay：评估并报告是否命中。matched=1 表示有规则命中（效果为
- * 权威裁决，含显式 DENY）；matched=0 表示无匹配——调用方回退基础 ACL。 */
+ * 权威裁决，含显式 DENY 与条件规则的 fail-closed DENY）；matched=0
+ * 表示无匹配——调用方回退基础 ACL。 */
 dpolicy_effect_t dpolicy_eval_match(dpolicy_engine_t *engine, const char *subject,
                                            const char *action, const char *resource,
                                            const char *context_json, int *matched);

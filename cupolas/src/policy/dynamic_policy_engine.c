@@ -287,12 +287,16 @@ static dpolicy_effect_t eval_rules(const dpolicy_engine_t *engine, const dpolicy
         if (!rule_matches(r, subject, action, resource))
             continue;
         matched_any = 1;
+        /* 条件规则（effect=CONDITIONAL 或带 condition_json）依赖运行时上下文，
+         * 而条件求值尚未启用（context_json 被忽略）。命中此类规则即无法给出
+         * 确定裁决，按 fail-closed 一律 DENY，绝不把未知条件当成放行。 */
+        if (r->effect == DPOLICY_EFFECT_CONDITIONAL ||
+            (r->condition_json && r->condition_json[0]))
+            has_cond = 1;
         if (r->effect == DPOLICY_EFFECT_DENY)
             has_deny = 1;
         else if (r->effect == DPOLICY_EFFECT_ALLOW)
             has_allow = 1;
-        else
-            has_cond = 1;
         if ((int)r->priority > best_prio) {
             best_prio = (int)r->priority;
             best_effect = r->effect;
@@ -300,25 +304,22 @@ static dpolicy_effect_t eval_rules(const dpolicy_engine_t *engine, const dpolicy
     }
 
     if (matched_any) {
-        switch (engine->strategy) {
-        case DPOLICY_CONFLICT_DENY_WINS:
-            result = has_deny ? DPOLICY_EFFECT_DENY : (has_cond ? DPOLICY_EFFECT_CONDITIONAL :
-                                                                    DPOLICY_EFFECT_ALLOW);
-            break;
-        case DPOLICY_CONFLICT_ALLOW_WINS:
-            result = has_allow ? DPOLICY_EFFECT_ALLOW : (has_cond ? DPOLICY_EFFECT_CONDITIONAL :
-                                                                    DPOLICY_EFFECT_DENY);
-            break;
-        case DPOLICY_CONFLICT_HIGHEST_PRIORITY:
-            result = best_effect;
-            break;
-        case DPOLICY_CONFLICT_MOST_RESTRICTIVE:
-            result = has_deny ? DPOLICY_EFFECT_DENY : (has_cond ? DPOLICY_EFFECT_CONDITIONAL :
-                                                                    DPOLICY_EFFECT_ALLOW);
-            break;
-        default:
-            result = best_effect;
-            break;
+        if (has_cond) {
+            result = DPOLICY_EFFECT_DENY;
+        } else {
+            switch (engine->strategy) {
+            case DPOLICY_CONFLICT_DENY_WINS:
+            case DPOLICY_CONFLICT_MOST_RESTRICTIVE:
+                result = has_deny ? DPOLICY_EFFECT_DENY : DPOLICY_EFFECT_ALLOW;
+                break;
+            case DPOLICY_CONFLICT_ALLOW_WINS:
+                result = has_allow ? DPOLICY_EFFECT_ALLOW : DPOLICY_EFFECT_DENY;
+                break;
+            case DPOLICY_CONFLICT_HIGHEST_PRIORITY:
+            default:
+                result = best_effect;
+                break;
+            }
         }
     }
     if (matched)
@@ -386,7 +387,7 @@ dpolicy_effect_t dpolicy_engine_evaluate(dpolicy_engine_t *engine, const char *s
                                          const char *action, const char *resource,
                                          const char *context_json)
 {
-    (void)context_json; /* 条件表达式求值暂未启用，预留扩展槽 */
+    (void)context_json; /* 条件表达式求值未启用；命中条件规则按 DENY fail-closed */
     if (!engine || !subject || !action || !resource)
         return DPOLICY_EFFECT_DENY;
 
@@ -400,7 +401,7 @@ dpolicy_effect_t dpolicy_eval_match(dpolicy_engine_t *engine, const char *subjec
                                            const char *action, const char *resource,
                                            const char *context_json, int *matched)
 {
-    (void)context_json;
+    (void)context_json; /* 条件表达式求值未启用；命中条件规则按 DENY fail-closed */
     if (matched)
         *matched = 0;
     if (!engine || !subject || !action || !resource)

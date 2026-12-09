@@ -128,7 +128,7 @@ int cupolas_service_check_permission(cupolas_service_t *svc,
                                                          params->resource, params->context,
                                                          &matched);
         if (matched) {
-            /* CONDITIONAL 求值未启用：执行面按 fail-closed 视为拒绝 */
+            /* 引擎对条件规则已在求值层 fail-closed 归为 DENY，此处仅认 ALLOW */
             out->allowed = (eff == DPOLICY_EFFECT_ALLOW) ? 1 : 0;
             out->err = 0;
             SVC_LOG_INFO("cupolas.check_permission: agent=%s action=%s resource=%s -> %s "
