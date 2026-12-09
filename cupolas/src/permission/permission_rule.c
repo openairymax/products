@@ -231,7 +231,7 @@ int rule_manager_reload(rule_manager_t *mgr)
                 const char *agent_id = yaml_as_string(yaml_get(entry, "agent"), "*");
                 const char *action = yaml_as_string(yaml_get(entry, "action"), "*");
                 const char *resource = cupolas_permission_rule_resource(entry);
-                int allow = cupolas_permission_rule_allow(entry, 1);
+                int allow = cupolas_permission_rule_allow(entry, 0);
                 int priority = (int)yaml_as_int64(yaml_get(entry, "priority"), DEFAULT_PRIORITY);
 
                 permission_rule_t *rule =
