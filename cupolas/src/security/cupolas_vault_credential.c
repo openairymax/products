@@ -332,6 +332,10 @@ int cupolas_vault_update(cupolas_vault_t *vault, const char *cred_id, const uint
         return AIRY_ERR_UNKNOWN;
     }
 
+    if (vault->is_locked) {
+        return cupolas_ERR_INVALID_PARAM;
+    }
+
     if (!cupolas_vault_check_access(vault, cred_id, agent_id, CUPOLAS_VAULT_OP_WRITE)) {
         AIRY_LOG_WARN("cupolas_vault_update: access denied for agent_id=%s, cred_id=%s, operation=WRITE",
                  agent_id ? agent_id : "(null)", cred_id);

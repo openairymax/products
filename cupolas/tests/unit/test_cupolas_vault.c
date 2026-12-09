@@ -211,6 +211,34 @@ TEST(test_vault_lock_unlock)
     teardown_vault();
 }
 
+TEST(test_vault_update_locked)
+{
+    int result = setup_vault();
+    ASSERT(result == 0, "Vault setup should succeed");
+
+    const char *cred_id = "test_secret_update";
+    const uint8_t *secret = (const uint8_t *)"update_value";
+
+    int store_result = cupolas_vault_store(g_vault, cred_id, CUPOLAS_VAULT_CRED_PASSWORD, secret,
+                                           strlen((const char *)secret), NULL);
+    ASSERT(store_result == 0, "Store should succeed");
+
+    int grant_result = cupolas_vault_grant_access(g_vault, cred_id, "test_agent",
+                                                  CUPOLAS_VAULT_OP_WRITE, 0);
+    ASSERT(grant_result == 0, "Grant WRITE access should succeed");
+
+    /* 锁定态与其他写操作一致：在进入加密路径前即拒绝。 */
+    int lock_result = cupolas_vault_lock(g_vault);
+    ASSERT(lock_result == 0, "Lock should succeed");
+
+    const uint8_t *new_secret = (const uint8_t *)"new_value";
+    int update_result = cupolas_vault_update(g_vault, cred_id, new_secret,
+                                             strlen((const char *)new_secret), "test_agent");
+    ASSERT(update_result != 0, "Update while locked must be rejected");
+
+    teardown_vault();
+}
+
 TEST(test_vault_list)
 {
     int result = setup_vault();
@@ -295,6 +323,7 @@ static void run_all_tests(void)
     RUN_TEST(test_vault_delete);
     RUN_TEST(test_vault_exists);
     RUN_TEST(test_vault_lock_unlock);
+    RUN_TEST(test_vault_update_locked);
     RUN_TEST(test_vault_list);
     RUN_TEST(test_vault_export_import);
     RUN_TEST(test_vault_grant_revoke_access);
