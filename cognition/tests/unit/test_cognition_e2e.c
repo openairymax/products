@@ -61,7 +61,7 @@ static int tests_failed = 0;
 static void test_e2e_five_phase_pipeline(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_phases", "failed to create engine");
         return;
@@ -106,7 +106,7 @@ static void test_e2e_five_phase_pipeline(void)
 static void test_e2e_sustained_processing(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_sustained", "failed to create engine");
         return;
@@ -151,7 +151,7 @@ static void test_e2e_sustained_processing(void)
 static void test_e2e_triple_coordinator_state(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_coordinator", "failed to create engine");
         return;
@@ -214,7 +214,7 @@ static void test_e2e_triple_coordinator_state(void)
 static void test_e2e_stream_critic_validations(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_stream_critic", "failed to create engine");
         return;
@@ -281,7 +281,7 @@ static void test_e2e_stream_critic_validations(void)
 static void test_e2e_metacognition_scoring(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_metacognition", "failed to create engine");
         return;
@@ -363,7 +363,7 @@ static void test_e2e_metacognition_scoring(void)
 static void test_e2e_parallel_dispatcher(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_parallel_dispatch", "failed to create engine");
         return;
@@ -401,7 +401,7 @@ static void test_e2e_parallel_dispatcher(void)
 static void test_e2e_context_processor(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("e2e_context", "failed to create engine");
         return;

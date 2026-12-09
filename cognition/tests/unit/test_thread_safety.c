@@ -67,7 +67,7 @@ void drop_engine(airy_cognition_engine_t *engine, airy_plan_strategy_t *fallback
 airy_cognition_engine_t *create_default_engine(airy_plan_strategy_t **out_fallback)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, &engine);
     assert(err == AIRY_SUCCESS);
     assert(engine != NULL);
     if (out_fallback)
@@ -129,7 +129,7 @@ void *thread_worker(void *arg)
 
     airy_cognition_engine_t *engine = NULL;
     airy_plan_strategy_t *fallback = NULL;
-    airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, &engine);
     if (err == AIRY_SUCCESS && engine != NULL) {
         fallback = attach_fallback(engine);
         printf("    [Thread %d] Engine created\n", args->thread_id);
@@ -198,7 +198,7 @@ void *thread_feedback_worker(void *arg)
     airy_cognition_engine_t *engine = NULL;
     airy_plan_strategy_t *fallback = NULL;
     airy_err_t err =
-        airy_cognition_create_ex_take(&config, new_primary_strat(), NULL, NULL, &engine);
+        airy_cognition_create_ex_take(&config, new_primary_strat(), NULL, &engine);
     if (err == AIRY_SUCCESS && engine != NULL) {
         fallback = attach_fallback(engine);
         printf("    [FB-Thread %d] Engine created with feedback\n", args->thread_id);
@@ -239,34 +239,9 @@ void *thread_feedback_worker(void *arg)
 }
 
 /* ============================================================================
- * 线程工作函数 (coordinator + dispatcher 变体):
- * 使用自定义 coordinator 和 dispatcher 策略的完整生命周期
+ * 线程工作函数 (dispatcher 变体):
+ * 使用自定义 dispatcher 策略的完整生命周期
  * ============================================================================ */
-airy_err_t mock_coord_func(const char **prompts, size_t count, void *context, char **out_result)
-{
-    (void)context;
-    if (!prompts || !out_result)
-        return AIRY_EINVAL;
-
-    const char *header = "{\"coordinated\":true,\"count\":";
-    char count_buf[32];
-    snprintf(count_buf, sizeof(count_buf), "%zu", count);
-    const char *trailer = "}";
-
-    size_t total_len = strlen(header) + strlen(count_buf) + strlen(trailer) + 1;
-    *out_result = (char *)malloc(total_len);
-    if (!*out_result)
-        return AIRY_ENOMEM;
-    snprintf(*out_result, total_len, "%s%s%s", header, count_buf, trailer);
-
-    return AIRY_SUCCESS;
-}
-
-void mock_coord_destroy(airy_coordinator_strategy_t *s)
-{
-    free(s);
-}
-
 airy_err_t mock_disp_func(const airy_task_node_t *task, const void **candidates, size_t count,
                           void *context, char **out_agent_id)
 {
@@ -293,33 +268,22 @@ void *thread_strategy_worker(void *arg)
     thread_strategy_worker_args_t *args = (thread_strategy_worker_args_t *)arg;
     int local_success = 0;
 
-    printf("    [ST-Thread %d] Starting with coordinator+dispatcher...\n", args->thread_id);
-
-    airy_coordinator_strategy_t *coord = (airy_coordinator_strategy_t *)calloc(1, sizeof(*coord));
-    if (!coord)
-        return (void *)(intptr_t)0;
-    coord->coordinate = mock_coord_func;
-    coord->destroy = mock_coord_destroy;
-    coord->data = NULL;
+    printf("    [ST-Thread %d] Starting with dispatcher...\n", args->thread_id);
 
     airy_dispatching_strategy_t *disp = (airy_dispatching_strategy_t *)calloc(1, sizeof(*disp));
-    if (!disp) {
-        free(coord);
+    if (!disp)
         return (void *)(intptr_t)0;
-    }
     disp->dispatch = mock_disp_func;
     disp->destroy = mock_disp_destroy;
     disp->data = NULL;
 
     airy_cognition_engine_t *engine = NULL;
     airy_plan_strategy_t *fallback = NULL;
-    airy_err_t err = airy_cognition_create_take(new_primary_strat(), coord, disp, &engine);
+    airy_err_t err = airy_cognition_create_take(new_primary_strat(), disp, &engine);
     if (err != AIRY_SUCCESS) {
-        /* create 失败：协调/派发策略所有权未转移（_take 仅在成功时接管），
+        /* create 失败：派发策略所有权未转移（_take 仅在成功时接管），
          * 由调用方负责释放，否则泄漏。 */
-        coord->destroy(coord);
         disp->destroy(disp);
-        coord = NULL;
         disp = NULL;
     }
     if (err == AIRY_SUCCESS && engine != NULL) {
@@ -369,7 +333,7 @@ void *thread_mix_worker(void *arg)
 
     switch (args->type) {
     case MIX_TYPE_BASIC:
-        err = airy_cognition_create_take(new_primary_strat(), NULL, NULL, &engine);
+        err = airy_cognition_create_take(new_primary_strat(), NULL, &engine);
         break;
     case MIX_TYPE_FEEDBACK: {
         airy_cognition_config_t config;
@@ -378,31 +342,23 @@ void *thread_mix_worker(void *arg)
         config.cognition_max_retries = 3;
         config.feedback_callback = null_feedback_callback;
         config.feedback_user_data = NULL;
-        err = airy_cognition_create_ex_take(&config, new_primary_strat(), NULL, NULL, &engine);
+        err = airy_cognition_create_ex_take(&config, new_primary_strat(), NULL, &engine);
         break;
     }
     case MIX_TYPE_STRATEGY: {
-        airy_coordinator_strategy_t *coord =
-            (airy_coordinator_strategy_t *)calloc(1, sizeof(*coord));
         airy_dispatching_strategy_t *disp = (airy_dispatching_strategy_t *)calloc(1, sizeof(*disp));
-        if (!coord || !disp) {
-            free(coord);
-            free(disp);
+        if (!disp) {
             err = AIRY_ENOMEM;
             break;
         }
-        coord->coordinate = mock_coord_func;
-        coord->destroy = mock_coord_destroy;
-        coord->data = NULL;
         disp->dispatch = mock_disp_func;
         disp->destroy = mock_disp_destroy;
         disp->data = NULL;
 
-        err = airy_cognition_create_take(new_primary_strat(), coord, disp, &engine);
+        err = airy_cognition_create_take(new_primary_strat(), disp, &engine);
         if (err != AIRY_SUCCESS) {
-            /* create 失败：协调/派发策略所有权未转移（_take 仅在成功时接管），
+            /* create 失败：派发策略所有权未转移（_take 仅在成功时接管），
              * 由调用方负责释放，否则泄漏。 */
-            coord->destroy(coord);
             disp->destroy(disp);
         }
         break;

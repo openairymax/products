@@ -32,7 +32,7 @@ void test_int02_2_null_input_handling(void)
     printf("    NULL out_plan → err=%s (expected: non-success)\n", error_str(err));
 
     /* 4. NULL out_engine → AIRY_EINVAL */
-    err = airy_cognition_create_take(NULL, NULL, NULL, NULL);
+    err = airy_cognition_create_take(NULL, NULL, NULL);
     assert(err != AIRY_SUCCESS);
     printf("    NULL out_engine → err=%s (expected: non-success)\n", error_str(err));
 
@@ -127,13 +127,13 @@ void test_int02_2_create_ex_error_handling(void)
     printf("    Testing create_ex error handling...\n");
 
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_ex_take(NULL, NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_ex_take(NULL, NULL, NULL, &engine);
     assert(err == AIRY_SUCCESS);
     assert(engine != NULL);
     printf("    create_ex(NULL config) → succeeded\n");
     airy_cognition_destroy(engine);
 
-    err = airy_cognition_create_ex_take(NULL, NULL, NULL, NULL, NULL);
+    err = airy_cognition_create_ex_take(NULL, NULL, NULL, NULL);
     assert(err != AIRY_SUCCESS);
     printf("    create_ex(NULL out_engine) → err=%s\n", error_str(err));
 
@@ -141,7 +141,7 @@ void test_int02_2_create_ex_error_handling(void)
     memset(&config, 0, sizeof(config));
     config.cognition_default_timeout_ms = 10000;
     config.cognition_max_retries = 1;
-    err = airy_cognition_create_ex_take(&config, NULL, NULL, NULL, NULL);
+    err = airy_cognition_create_ex_take(&config, NULL, NULL, NULL);
     assert(err != AIRY_SUCCESS);
     printf("    create_ex(config, NULL out_engine) → err=%s\n", error_str(err));
 }

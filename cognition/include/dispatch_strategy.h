@@ -9,9 +9,10 @@
  * 四类策略实现，均实现机制核公共契约 airy_dispatching_strategy_t
  * （atoms/coreloopthree/include/cognition.h）。机制核不链接本库、不携带
  * 默认策略：消费者以本库工厂创建策略实例后，经
- * airy_cognition_set_dispatching_strategy() 或
- * airy_cognition_create*_take() 的 disp_strategy 形参注入；机制核在该
- * 形参为 NULL 时 fail-fast（BAN-257/DT-01）。
+ * airy_cognition_set_disp_strategy() 或 airy_cognition_create*_take()
+ * 的 disp_strategy 形参注入。注入后，机制核对缺 task_node_agent_role
+ * 的可执行节点调用 dispatch 选定执行单元（策略失败即 fail-closed）；
+ * 未注入则信任规划器给出的角色，不强制要求注入。
  *
  * 归位说明：原地为 atoms/coreloopthree/src/cognition/think/dispatcher/，
  * 按"机制留核、策略迁生态层"归一至 products 装配仓；符号族随迁统一为

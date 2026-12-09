@@ -44,7 +44,7 @@ static int tests_failed = 0;
 static void test_cognition_create_default(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
 
     if (err == AIRY_SUCCESS && engine != NULL) {
         TEST_PASS("cognition_create with default strategies");
@@ -62,7 +62,7 @@ static void test_cognition_create_ex_with_config(void)
     config.cognition_max_retries = 3;
 
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_ex_take(&config, NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_ex_take(&config, NULL, NULL, &engine);
 
     if (err == AIRY_SUCCESS && engine != NULL) {
         TEST_PASS("cognition_create_ex with config");
@@ -74,7 +74,7 @@ static void test_cognition_create_ex_with_config(void)
 
 static void test_cognition_create_null_params(void)
 {
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, NULL);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL);
     if (err != AIRY_SUCCESS) {
         TEST_PASS("cognition_create rejects NULL out param");
     } else {
@@ -91,7 +91,7 @@ static void test_cognition_destroy_null(void)
 static void test_cognition_process_simple_input(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("cognition_process", "create failed");
         return;
@@ -119,7 +119,7 @@ static void test_cognition_process_simple_input(void)
 static void test_cognition_process_empty_input(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || !engine) {
         TEST_FAIL("cognition_process empty", "create failed");
         return;
@@ -142,7 +142,7 @@ static void test_cognition_process_empty_input(void)
 static void test_cognition_process_null_params(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_cognition_create_take(NULL, NULL, &engine);
 
     airy_err_t err = airy_cognition_process(engine, NULL, 10, NULL);
     if (err != AIRY_SUCCESS) {
@@ -164,7 +164,7 @@ static void test_task_plan_free_null(void)
 static void test_cognition_set_fallback_null(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_cognition_create_take(NULL, NULL, &engine);
 
     airy_cognition_set_fallback_plan(engine, NULL);
     TEST_PASS("set_fallback_plan accepts NULL fallback");
@@ -181,7 +181,7 @@ static void test_cognition_set_fallback_null_engine(void)
 static void test_cognition_stats(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_cognition_create_take(NULL, NULL, &engine);
 
     char *stats = NULL;
     size_t stats_len = 0;
@@ -201,7 +201,7 @@ static void test_cognition_stats(void)
 static void test_cognition_health_check(void)
 {
     airy_cognition_engine_t *engine = NULL;
-    airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_cognition_create_take(NULL, NULL, &engine);
 
     char *json = NULL;
     airy_err_t err = airy_cognition_health_check(engine, &json);
@@ -221,7 +221,7 @@ static void test_cognition_set_context(void)
 {
     static int context_data = 42;
     airy_cognition_engine_t *engine = NULL;
-    airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_cognition_create_take(NULL, NULL, &engine);
 
     airy_cognition_set_context_take(engine, &context_data, NULL);
     TEST_PASS("cognition_set_context accepts context");

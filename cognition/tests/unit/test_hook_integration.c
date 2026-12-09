@@ -253,8 +253,8 @@ static void test_hook_system_mechanics(void)
 
 /* ========== TEST 2: cognition engine 集成（PRE_EXEC/ON_ERROR 被触发） ==========
  *
- * 设计说明：airy_cognition_create_take(NULL, NULL, NULL, &engine) 传入 NULL
- * plan strategy，process 在 Phase 1 planning 必然失败（err=AIRY_EUNKNOWN），
+ * 设计说明：airy_cognition_create_take(NULL, NULL, &engine) 传入 NULL
+ * plan strategy（亦无 disp strategy），process 在 Phase 1 planning 必然失败（err=AIRY_EUNKNOWN），
  * 走 process_fail 路径。因此本测试验证：
  *   - PRE_EXEC(CONTINUE) → process 进入正常流程
  *   - planning 失败（无 strategy）→ goto process_fail → ON_ERROR 触发
@@ -271,7 +271,7 @@ static void test_cognition_engine_hook_integration(void)
 {
 
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || engine == NULL) {
         TEST_FAIL("airy_cognition_create_take failed");
         return;
@@ -364,7 +364,7 @@ static void test_pre_exec_abort_short_circuits(void)
 {
 
     airy_cognition_engine_t *engine = NULL;
-    airy_err_t err = airy_cognition_create_take(NULL, NULL, NULL, &engine);
+    airy_err_t err = airy_cognition_create_take(NULL, NULL, &engine);
     if (err != AIRY_SUCCESS || engine == NULL) {
         TEST_FAIL("airy_cognition_create_take failed");
         return;
