@@ -68,7 +68,7 @@ char *cupolas_ent_field(const char *content, const char *key)
             char *out = (char *)AIRY_MALLOC(vlen + 1);
             if (!out)
                 return NULL;
-            memcpy(out, v, vlen);
+            AIRY_MEMCPY(out, v, vlen);
             out[vlen] = '\0';
             return out;
         }
@@ -95,7 +95,7 @@ static char *ent_payload(const char *raw, size_t *out_len)
         size_t line_len = nl ? (size_t)(nl - p) : strlen(p);
         size_t copy_len = nl ? line_len + 1 : line_len;
         if (!ent_value_of(p, line_len, "signature")) {
-            memcpy(out + w, p, copy_len);
+            AIRY_MEMCPY(out + w, p, copy_len);
             w += copy_len;
         }
         if (!nl)
