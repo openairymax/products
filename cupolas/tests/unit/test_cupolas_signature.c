@@ -16,6 +16,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef AIRY_HAS_OPENSSL
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+
+#ifdef _WIN32
+#include <io.h>
+#define unlink _unlink
+#else
+#include <unistd.h>
+#endif
+#endif
+
 static int tests_run = 0;
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -224,6 +236,127 @@ TEST(test_signature_validity_check)
     ASSERT(expired != 0, "Past period should be invalid");
 }
 
+#ifdef AIRY_HAS_OPENSSL
+static EVP_PKEY *gen_key(void)
+{
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+    if (!ctx)
+        return NULL;
+    EVP_PKEY *pkey = NULL;
+    if (EVP_PKEY_keygen_init(ctx) != 1 || EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, 2048) <= 0 ||
+        EVP_PKEY_keygen(ctx, &pkey) != 1) {
+        EVP_PKEY_CTX_free(ctx);
+        return NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return pkey;
+}
+
+static char *dup_n(const char *src, size_t len)
+{
+    char *out = (char *)malloc(len + 1);
+    if (out) {
+        memcpy(out, src, len);
+        out[len] = '\0';
+    }
+    return out;
+}
+
+static char *key_to_pem(EVP_PKEY *pkey, int priv)
+{
+    BIO *bio = BIO_new(BIO_s_mem());
+    if (!bio)
+        return NULL;
+    int ok = priv ? PEM_write_bio_PrivateKey(bio, pkey, NULL, NULL, 0, NULL, NULL)
+                  : PEM_write_bio_PUBKEY(bio, pkey);
+    if (ok != 1) {
+        BIO_free(bio);
+        return NULL;
+    }
+    char *data = NULL;
+    long len = BIO_get_mem_data(bio, &data);
+    char *out = len > 0 ? dup_n(data, (size_t)len) : NULL;
+    BIO_free(bio);
+    return out;
+}
+
+static int make_tmp(char *path, size_t cap, const char *text)
+{
+#ifdef _WIN32
+    if (tmpnam_s(path, cap) != 0)
+        return -1;
+#else
+    const char *tpl = "/tmp/airy-sig-test-XXXXXX";
+    if (cap <= strlen(tpl))
+        return -1;
+    strcpy(path, tpl);
+    if (mkstemp(path) < 0)
+        return -1;
+#endif
+    FILE *fp = fopen(path, "wb");
+    if (!fp)
+        return -1;
+    size_t len = strlen(text);
+    int ok = fwrite(text, 1, len, fp) == len;
+    fclose(fp);
+    return ok ? 0 : -1;
+}
+
+/* 真实侧车签名：签名文件 → 写 <file>.sig → 登记 signer → 验签成功；
+ * 内容被追加一个字节后验签必须失败。 */
+TEST(test_signature_file_roundtrip)
+{
+    int result = cupolas_signature_init(NULL);
+    ASSERT(result == 0, "Signature init should succeed");
+
+    EVP_PKEY *pkey = gen_key();
+    ASSERT(pkey != NULL, "RSA key generation should succeed");
+    char *priv = key_to_pem(pkey, 1);
+    char *pub = key_to_pem(pkey, 0);
+    ASSERT(priv != NULL && pub != NULL, "PEM export should succeed");
+
+    char data_path[512];
+    ASSERT(make_tmp(data_path, sizeof(data_path), "cupolas-signature-payload") == 0,
+           "data file should be creatable");
+
+    uint8_t sig[512];
+    size_t sig_len = sizeof(sig);
+    ASSERT(cupolas_signature_sign_file(data_path, priv, CUPOLAS_SIG_ALGO_RSA_SHA256, sig,
+                                       &sig_len) == 0,
+           "file signing should succeed");
+
+    char sig_path[600];
+    snprintf(sig_path, sizeof(sig_path), "%s.sig", data_path);
+    FILE *fp = fopen(sig_path, "wb");
+    ASSERT(fp != NULL, "sidecar file should be creatable");
+    ASSERT(fwrite(sig, 1, sig_len, fp) == sig_len, "sidecar write should complete");
+    fclose(fp);
+
+    ASSERT(cupolas_signature_add_trusted_signer("file-signer", pub) == 0,
+           "signer registration should succeed");
+
+    cupolas_sig_result_t res = CUPOLAS_SIG_INVALID;
+    int rc = cupolas_signature_verify_file(data_path, "file-signer", &res);
+    ASSERT(rc == CUPOLAS_SIG_OK && res == CUPOLAS_SIG_OK, "sidecar signature should verify");
+
+    fp = fopen(data_path, "ab");
+    ASSERT(fp != NULL, "data file should be appendable");
+    fputc('X', fp);
+    fclose(fp);
+
+    cupolas_sig_result_t res2 = CUPOLAS_SIG_OK;
+    int rc2 = cupolas_signature_verify_file(data_path, "file-signer", &res2);
+    ASSERT(rc2 != CUPOLAS_SIG_OK, "tampered file must not verify");
+
+    unlink(sig_path);
+    unlink(data_path);
+    free(priv);
+    free(pub);
+    EVP_PKEY_free(pkey);
+    cupolas_signature_cleanup();
+}
+#endif
+
 static void run_all_tests(void)
 {
     printf("\n=== Cupolas Signature Module Tests ===\n\n");
@@ -241,6 +374,9 @@ static void run_all_tests(void)
     RUN_TEST(test_signature_algo_string);
     RUN_TEST(test_signature_timestamp);
     RUN_TEST(test_signature_validity_check);
+#ifdef AIRY_HAS_OPENSSL
+    RUN_TEST(test_signature_file_roundtrip);
+#endif
 
     printf("\n=== Test Summary ===\n");
     printf("Total:  %d\n", tests_run);

@@ -144,44 +144,48 @@ int cupolas_signature_compute_hash(const char *file_path, uint8_t *hash_out)
     return CUPOLAS_SIG_OK;
 }
 
-int cupolas_signature_verify_file(const char *file_path, const char *expected_signer,
-                                  cupolas_sig_result_t *result)
+/* 已登记 signer 的逐一尝试：算法未随侧车保存，按支持集探测。
+ * 任一组合验证通过即命中；持有读锁期间不修改登记表。 */
+int sig_verify_hash(const uint8_t hash[32], const uint8_t *sig, size_t sig_len,
+                    const char *expected_signer, char **out_cn,
+                    cupolas_sig_algo_t *out_algo)
 {
-    if (!g_sig_ctx.initialized) {
+    static const cupolas_sig_algo_t algos[] = {
+        CUPOLAS_SIG_ALGO_RSA_SHA256, CUPOLAS_SIG_ALGO_RSA_SHA384,
+        CUPOLAS_SIG_ALGO_RSA_SHA512, CUPOLAS_SIG_ALGO_ECDSA_P256,
+        CUPOLAS_SIG_ALGO_ECDSA_P384,
+    };
+
+    if (!g_sig_ctx.initialized || !hash || !sig || sig_len == 0)
         return CUPOLAS_SIG_INVALID;
-    }
 
-    if (!file_path || !result) {
-        return CUPOLAS_SIG_INVALID;
-    }
-
-    *result = CUPOLAS_SIG_NO_SIGNATURE;
-
-    uint8_t hash[32] = {0};
-    int ret = cupolas_signature_compute_hash(file_path, hash);
-    if (ret != CUPOLAS_SIG_OK) {
-        return ret;
-    }
-
-    if (expected_signer) {
-        airy_rwlock_rdlock(&g_sig_ctx.lock);
-        bool found = false;
-        for (size_t i = 0; i < g_sig_ctx.trusted_count; i++) {
-            if (strcmp(g_sig_ctx.trusted_signers[i].signer_cn, expected_signer) == 0) {
-                found = g_sig_ctx.trusted_signers[i].is_trusted;
+    int rc = CUPOLAS_SIG_UNTRUSTED;
+    airy_rwlock_rdlock(&g_sig_ctx.lock);
+    for (size_t i = 0; i < g_sig_ctx.trusted_count && rc != CUPOLAS_SIG_OK; i++) {
+        trusted_signer_t *ts = &g_sig_ctx.trusted_signers[i];
+        if (!ts->is_trusted || !ts->public_key_pem)
+            continue;
+        if (expected_signer && (!ts->signer_cn || strcmp(ts->signer_cn, expected_signer) != 0))
+            continue;
+        for (size_t a = 0; a < sizeof(algos) / sizeof(algos[0]); a++) {
+            if (cupolas_signature_verify_data(hash, 32, sig, sig_len, algos[a],
+                                              ts->public_key_pem) == CUPOLAS_SIG_OK) {
+                if (out_cn) {
+                    *out_cn = ts->signer_cn ? AIRY_STRDUP(ts->signer_cn) : NULL;
+                    if (ts->signer_cn && !*out_cn) {
+                        rc = CUPOLAS_SIG_INVALID;
+                        break;
+                    }
+                }
+                if (out_algo)
+                    *out_algo = algos[a];
+                rc = CUPOLAS_SIG_OK;
                 break;
             }
         }
-        airy_rwlock_unlock(&g_sig_ctx.lock);
-
-        if (!found) {
-            *result = CUPOLAS_SIG_UNTRUSTED;
-            return CUPOLAS_SIG_UNTRUSTED;
-        }
     }
-
-    *result = CUPOLAS_SIG_OK;
-    return CUPOLAS_SIG_OK;
+    airy_rwlock_unlock(&g_sig_ctx.lock);
+    return rc;
 }
 
 #ifdef CUPOLAS_USE_OPENSSL
@@ -312,24 +316,6 @@ int cupolas_signature_verify_integrity(const char *file_path, const uint8_t *exp
     return CUPOLAS_SIG_OK;
 }
 
-int cupolas_signature_get_signer_info(const char *file_path, cupolas_signer_info_t *info)
-{
-    if (!file_path || !info) {
-        return CUPOLAS_SIG_INVALID;
-    }
-
-    AIRY_MEMSET(info, 0, sizeof(cupolas_signer_info_t));
-
-    info->subject_cn = AIRY_STRDUP("unavailable");
-    info->subject_org = AIRY_STRDUP("unavailable");
-    info->not_before = 0;
-    info->not_after = 0;
-    info->is_ca = false;
-    info->key_usage = 0;
-
-    return CUPOLAS_SIG_UNTRUSTED;
-}
-
 void cupolas_signature_free_signer_info(cupolas_signer_info_t *info)
 {
     if (!info) {
@@ -442,7 +428,7 @@ int cupolas_signature_sign_data(const uint8_t *data, size_t data_len, const char
     (void)algo;
     if (sig_len)
         *sig_len = 0;
-    return CUPOLAS_SIG_OK;
+    return CUPOLAS_SIG_ALGO_UNSUPPORTED;
 #endif
 }
 

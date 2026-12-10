@@ -29,6 +29,7 @@ struct cupolas_entitlements {
     cupolas_entitlements_info_t info;
     char *raw_content;
     char *signature;
+    char *key_id;
     size_t sig_len;
     uint64_t load_time;
     int is_verified;
@@ -38,6 +39,22 @@ struct cupolas_entitlements {
 /* parse 模块（cupolas_entitlements_parse.c） */
 void cupolas_free_string_array(char **arr, size_t count);
 int cupolas_parse_entitlements_content(const char *content, cupolas_entitlements_info_t *info);
+
+/* 顶层字段抽取：返回 `key: value` 的值（OWNER，调用方 AIRY_FREE）；
+ * 未命中/内存不足返回 NULL。 */
+char *cupolas_ent_field(const char *content, const char *key);
+
+/**
+ * @brief 载入时的签名自校验：解析 signature（base64），解析信任锚并验签。
+ *
+ * 无 signature 字段时返回 CUPOLAS_ENT_OK（未签名，仲裁仍会拒绝）；
+ * 有签名但无信任锚、key 被吊销或验签失败时返回错误，调用方须释放对象。
+ *
+ * @param entitlements 已完成内容解析的授权书
+ * @param signature_b64 文件中的 signature 字段值；NULL/空表示未签名
+ * @return CUPOLAS_ENT_OK 或错误码
+ */
+int cupolas_ent_autoverify(cupolas_entitlements_t *entitlements, const char *signature_b64);
 
 /* crypto 模块（cupolas_entitlements_crypto.c）：fail-closed 预仲裁检查
  * （签名已校验且处于有效期内，否则一律拒绝）。 */

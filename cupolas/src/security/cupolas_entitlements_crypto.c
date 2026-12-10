@@ -16,6 +16,7 @@
 #include "atomic_compat.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,6 +27,223 @@
 #include <openssl/sha.h>
 
 static atomic_int g_initialized = 0;
+
+#define ENT_FILE_LIMIT (1024u * 1024u)
+
+/* 行首 key 匹配（允许前导/键后空白），命中返回 ':' 之后的值起点。 */
+static const char *ent_value_of(const char *line, size_t len, const char *key)
+{
+    size_t klen = strlen(key);
+    size_t i = 0;
+    while (i < len && (line[i] == ' ' || line[i] == '\t'))
+        i++;
+    if (len - i <= klen || memcmp(line + i, key, klen) != 0)
+        return NULL;
+    i += klen;
+    while (i < len && (line[i] == ' ' || line[i] == '\t'))
+        i++;
+    if (i >= len || line[i] != ':')
+        return NULL;
+    i++;
+    while (i < len && (line[i] == ' ' || line[i] == '\t'))
+        i++;
+    return line + i;
+}
+
+char *cupolas_ent_field(const char *content, const char *key)
+{
+    if (!content || !key)
+        return NULL;
+
+    const char *p = content;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        const char *v = ent_value_of(p, len, key);
+        if (v) {
+            const char *end = p + len;
+            while (end > v && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+                end--;
+            size_t vlen = (size_t)(end - v);
+            char *out = (char *)AIRY_MALLOC(vlen + 1);
+            if (!out)
+                return NULL;
+            memcpy(out, v, vlen);
+            out[vlen] = '\0';
+            return out;
+        }
+        if (!nl)
+            break;
+        p = nl + 1;
+    }
+    return NULL;
+}
+
+/* 签名原文：逐字节保留内容，仅剔除 signature 行（其值就是签名本身），
+ * 保证签名/验签与文件里的 key_id 等字段全部绑定。 */
+static char *ent_payload(const char *raw, size_t *out_len)
+{
+    size_t len = strlen(raw);
+    char *out = (char *)AIRY_MALLOC(len + 1);
+    if (!out)
+        return NULL;
+
+    size_t w = 0;
+    const char *p = raw;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t line_len = nl ? (size_t)(nl - p) : strlen(p);
+        size_t copy_len = nl ? line_len + 1 : line_len;
+        if (!ent_value_of(p, line_len, "signature")) {
+            memcpy(out + w, p, copy_len);
+            w += copy_len;
+        }
+        if (!nl)
+            break;
+        p = nl + 1;
+    }
+    out[w] = '\0';
+    *out_len = w;
+    return out;
+}
+
+static char *ent_read_text(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp)
+        return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    long size = ftell(fp);
+    if (size <= 0 || (unsigned long)size > ENT_FILE_LIMIT) {
+        fclose(fp);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    char *buf = (char *)AIRY_MALLOC((size_t)size + 1);
+    if (!buf) {
+        fclose(fp);
+        return NULL;
+    }
+    size_t got = fread(buf, 1, (size_t)size, fp);
+    fclose(fp);
+    if (got != (size_t)size) {
+        AIRY_FREE(buf);
+        return NULL;
+    }
+    buf[got] = '\0';
+    return buf;
+}
+
+/* 签名值以 base64 存储；解码失败按签名无效处理。 */
+static int ent_b64_decode(const char *text, char **out, size_t *out_len)
+{
+    size_t in_len = strlen(text);
+    if (in_len == 0 || in_len % 4 != 0)
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+
+    unsigned char *buf = (unsigned char *)AIRY_MALLOC(in_len / 4 * 3 + 1);
+    if (!buf)
+        return CUPOLAS_ENT_PARSE_ERROR;
+
+    int n = EVP_DecodeBlock(buf, (const unsigned char *)text, (int)in_len);
+    if (n < 0) {
+        AIRY_FREE(buf);
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
+    while (in_len > 0 && text[in_len - 1] == '=') {
+        n--;
+        in_len--;
+    }
+    *out = (char *)buf;
+    *out_len = (size_t)n;
+    return CUPOLAS_ENT_OK;
+}
+
+/* 信任锚解析：key_id 指定密钥文件优先，否则用配置的单信任锚。 */
+static char *ent_key_path(const cupolas_entitlements_t *ent)
+{
+    const char *dir = getenv("AIRY_ENTITLEMENTS_KEY_DIR");
+    if (dir && dir[0] && ent->key_id && ent->key_id[0]) {
+        size_t len = strlen(dir) + strlen(ent->key_id) + sizeof("/.pem");
+        char *path = (char *)AIRY_MALLOC(len);
+        if (!path)
+            return NULL;
+        snprintf(path, len, "%s/%s.pem", dir, ent->key_id);
+        return path;
+    }
+    const char *anchor = getenv("AIRY_ENTITLEMENTS_TRUST_ANCHOR");
+    if (anchor && anchor[0])
+        return AIRY_STRDUP(anchor);
+    return NULL;
+}
+
+/* 吊销清单：可选文件，按空白/逗号分隔 key_id；不可读不阻断验签。 */
+static int ent_revoked(const char *key_id)
+{
+    const char *path = getenv("AIRY_ENTITLEMENTS_REVOKED");
+    if (!path || !path[0] || !key_id || !key_id[0])
+        return 0;
+
+    char *text = ent_read_text(path);
+    if (!text)
+        return 0;
+
+    int revoked = 0;
+    char *save = NULL;
+    for (char *tok = strtok_r(text, " \t\r\n,", &save); tok; tok = strtok_r(NULL, " \t\r\n,", &save)) {
+        if (strcmp(tok, key_id) == 0) {
+            revoked = 1;
+            break;
+        }
+    }
+    AIRY_FREE(text);
+    return revoked;
+}
+
+int cupolas_ent_autoverify(cupolas_entitlements_t *entitlements, const char *signature_b64)
+{
+    if (!entitlements)
+        return CUPOLAS_ENT_INVALID;
+    if (!signature_b64 || !signature_b64[0])
+        return CUPOLAS_ENT_OK;
+
+    char *sig = NULL;
+    size_t sig_len = 0;
+    int rc = ent_b64_decode(signature_b64, &sig, &sig_len);
+    if (rc != CUPOLAS_ENT_OK)
+        return rc;
+
+    if (ent_revoked(entitlements->key_id)) {
+        AIRY_FREE(sig);
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
+
+    char *key_path = ent_key_path(entitlements);
+    if (!key_path) {
+        AIRY_FREE(sig);
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
+    char *pem = ent_read_text(key_path);
+    AIRY_FREE(key_path);
+    if (!pem) {
+        AIRY_FREE(sig);
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
+
+    AIRY_FREE(entitlements->signature);
+    entitlements->signature = sig;
+    entitlements->sig_len = sig_len;
+
+    rc = cupolas_entitlements_verify(entitlements, pem);
+    AIRY_FREE(pem);
+    return rc;
+}
 
 int cupolas_entitlements_init(void)
 {
@@ -74,15 +292,17 @@ int cupolas_entitlements_verify(cupolas_entitlements_t *entitlements, const char
 
     int result = CUPOLAS_ENT_SIGNATURE_INVALID;
 
-    if (EVP_DigestVerifyInit(md_ctx, NULL, EVP_sha256(), NULL, pkey) == 1) {
-        size_t content_len = strlen(entitlements->raw_content);
+    size_t payload_len = 0;
+    char *payload = ent_payload(entitlements->raw_content, &payload_len);
+    if (payload && EVP_DigestVerifyInit(md_ctx, NULL, EVP_sha256(), NULL, pkey) == 1) {
         if (EVP_DigestVerify(md_ctx, (unsigned char *)entitlements->signature,
-                             entitlements->sig_len, (unsigned char *)entitlements->raw_content,
-                             content_len) == 1) {
+                             entitlements->sig_len, (unsigned char *)payload,
+                             payload_len) == 1) {
             result = CUPOLAS_ENT_OK;
             entitlements->is_verified = 1;
         }
     }
+    AIRY_FREE(payload);
 
     EVP_MD_CTX_free(md_ctx);
     EVP_PKEY_free(pkey);
@@ -114,15 +334,15 @@ int cupolas_entitlements_sign(cupolas_entitlements_t *entitlements, const char *
 
     int result = CUPOLAS_ENT_PARSE_ERROR;
 
-    if (EVP_DigestSignInit(md_ctx, NULL, EVP_sha256(), NULL, pkey) == 1) {
-        size_t content_len = strlen(entitlements->raw_content);
+    size_t payload_len = 0;
+    char *payload = ent_payload(entitlements->raw_content, &payload_len);
+    if (payload && EVP_DigestSignInit(md_ctx, NULL, EVP_sha256(), NULL, pkey) == 1) {
         size_t req_len = 0;
 
-        if (EVP_DigestSign(md_ctx, NULL, &req_len, (unsigned char *)entitlements->raw_content,
-                           content_len) == 1) {
+        if (EVP_DigestSign(md_ctx, NULL, &req_len, (unsigned char *)payload, payload_len) == 1) {
             if (*sig_len >= req_len) {
                 if (EVP_DigestSign(md_ctx, (unsigned char *)signature_out, sig_len,
-                                   (unsigned char *)entitlements->raw_content, content_len) == 1) {
+                                   (unsigned char *)payload, payload_len) == 1) {
                     result = CUPOLAS_ENT_OK;
 
                     AIRY_FREE(entitlements->signature);
@@ -135,6 +355,7 @@ int cupolas_entitlements_sign(cupolas_entitlements_t *entitlements, const char *
             }
         }
     }
+    AIRY_FREE(payload);
 
     EVP_MD_CTX_free(md_ctx);
     EVP_PKEY_free(pkey);

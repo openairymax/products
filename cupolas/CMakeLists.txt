@@ -177,6 +177,7 @@ set(CUPOLAS_SOURCES
 if(AIRY_HAS_OPENSSL)
     list(APPEND CUPOLAS_SOURCES
         src/security/cupolas_signature.c
+        src/security/cupolas_signature_file.c
         src/security/cupolas_vault.c
         src/security/cupolas_vault_keyring.c
         src/security/cupolas_vault_credential.c
@@ -417,6 +418,12 @@ if(BUILD_TESTS)
         ${COMMON_INCLUDE_DIRS}
     )
     target_link_libraries(test_cupolas_signature cupolas)
+    if(AIRY_HAS_OPENSSL)
+        target_compile_definitions(test_cupolas_signature PRIVATE
+            AIRY_COMPLIANCE_IMPL AIRY_HAS_OPENSSL=1)
+        target_include_directories(test_cupolas_signature PRIVATE ${OPENSSL_INCLUDE_DIR})
+        target_link_libraries(test_cupolas_signature ${OPENSSL_LIBRARIES})
+    endif()
 
     add_executable(test_yaml_minimal tests/unit/test_yaml_minimal.c)
     target_compile_definitions(test_yaml_minimal PRIVATE AIRY_COMPLIANCE_IMPL)
@@ -429,6 +436,18 @@ if(BUILD_TESTS)
     target_link_libraries(test_yaml_minimal cupolas)
 
     if(AIRY_HAS_OPENSSL)
+        # 授权书加载期验签：真实密钥对生成 / 签名 / 信任锚 / 吊销拒绝
+        add_executable(test_entitlements_verify tests/unit/test_entitlements_verify.c)
+        target_compile_definitions(test_entitlements_verify PRIVATE
+            AIRY_COMPLIANCE_IMPL AIRY_HAS_OPENSSL=1)
+        target_include_directories(test_entitlements_verify PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${COMMON_INCLUDE_DIRS}
+            ${OPENSSL_INCLUDE_DIR}
+        )
+        target_link_libraries(test_entitlements_verify cupolas ${OPENSSL_LIBRARIES})
+
         add_executable(test_cupolas_vault tests/unit/test_cupolas_vault.c)
         target_compile_definitions(test_cupolas_vault PRIVATE
             AIRY_COMPLIANCE_IMPL AIRY_HAS_OPENSSL=1)
@@ -466,6 +485,7 @@ if(BUILD_TESTS)
     add_test(NAME cupolas_yaml_tests COMMAND test_yaml_minimal)
     if(AIRY_HAS_OPENSSL)
         add_test(NAME cupolas_vault_tests COMMAND test_cupolas_vault)
+        add_test(NAME cupolas_entitlements_verify_tests COMMAND test_entitlements_verify)
     endif()
 
     # DP 引擎单元测试

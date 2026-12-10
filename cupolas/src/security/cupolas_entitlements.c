@@ -95,6 +95,18 @@ int cupolas_entitlements_load_string(const char *yaml_content,
         return result;
     }
 
+    /* 签名与密钥标识是文件顶层字段：签名值 base64 解码后立刻验签，
+     * 未签名的授权书仍可载入但仲裁必然拒绝（is_verified 保持 0）。 */
+    (*entitlements)->key_id = cupolas_ent_field(yaml_content, "key_id");
+    char *sig_b64 = cupolas_ent_field(yaml_content, "signature");
+    result = cupolas_ent_autoverify(*entitlements, sig_b64);
+    AIRY_FREE(sig_b64);
+    if (result != CUPOLAS_ENT_OK) {
+        cupolas_entitlements_free(*entitlements);
+        *entitlements = NULL;
+        return result;
+    }
+
     return CUPOLAS_ENT_OK;
 }
 
@@ -105,6 +117,7 @@ void cupolas_entitlements_free(cupolas_entitlements_t *entitlements)
 
     AIRY_FREE(entitlements->raw_content);
     AIRY_FREE(entitlements->signature);
+    AIRY_FREE(entitlements->key_id);
 
     AIRY_FREE(entitlements->info.agent_id);
     AIRY_FREE(entitlements->info.version);
