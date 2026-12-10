@@ -64,8 +64,8 @@ static char *sig_path_of(const char *path)
     char *out = (char *)AIRY_MALLOC(len + sizeof(CUPOLAS_SIG_SUFFIX));
     if (!out)
         return NULL;
-    memcpy(out, path, len);
-    memcpy(out + len, CUPOLAS_SIG_SUFFIX, sizeof(CUPOLAS_SIG_SUFFIX));
+    AIRY_MEMCPY(out, path, len);
+    AIRY_MEMCPY(out + len, CUPOLAS_SIG_SUFFIX, sizeof(CUPOLAS_SIG_SUFFIX));
     return out;
 }
 
