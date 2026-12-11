@@ -133,7 +133,10 @@ else()
 endif()
 
 set(CUPOLAS_SOURCES
+    # 门面按职责域拆分：生命周期(cupolas.c)/查询与净化(cupolas_api.c)/命令执行(cupolas_exec.c)
     src/cupolas.c
+    src/cupolas_api.c
+    src/cupolas_exec.c
     src/utils/cupolas_utils.c
     src/cupolas_metrics.c
     # cupolas_monitoring 按功能域拆分：生命周期/采集与线程/导出/健康检查与端点
@@ -206,6 +209,7 @@ endif()
 
 set(CUPOLAS_HEADERS
     include/cupolas.h
+    src/cupolas_internal.h
     src/utils/cupolas_utils.h
     src/cupolas_metrics.h
     src/cupolas_monitoring.h
