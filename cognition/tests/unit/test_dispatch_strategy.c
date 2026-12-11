@@ -132,6 +132,26 @@ static void test_weighted(void)
     s2->destroy(s2);
 }
 
+/* 未上报成本（cost_estimate<=0）不得被当成零成本的最优解。 */
+static void test_weighted_unknown_cost(void)
+{
+    agent_info_t unknown = {(char *)"agent-unknown", (char *)"worker", 0.0f, 0.9f, 0.9f, 5};
+    agent_info_t cheap = {(char *)"agent-cheap", (char *)"worker", 0.1f, 0.9f, 0.9f, 5};
+    const void *cands[2] = {&unknown, &cheap};
+
+    airy_dispatching_weighted_config_t cfg = {1.0f, 0.0f, 0.0f};
+    airy_dispatching_strategy_t *s =
+        airy_dispatching_weighted_create(&cfg, (void *)0x1, fake_get_agents);
+    CHECK(s != NULL, "weighted unknown-cost create", "配置构造失败");
+
+    char *sel = NULL;
+    airy_err_t err = s->dispatch(&g_task, cands, 2, s->data, &sel);
+    CHECK(err == AIRY_SUCCESS && sel && strcmp(sel, "agent-cheap") == 0,
+          "unknown cost is neutral", "未上报成本的 agent 被当成最优");
+    AIRY_FREE(sel);
+    s->destroy(s);
+}
+
 static void test_ml(void)
 {
     airy_dispatching_strategy_t *s =
@@ -168,6 +188,7 @@ int main(void)
     test_priority();
     test_round_robin();
     test_weighted();
+    test_weighted_unknown_cost();
     test_ml();
 
     printf("\n[dispatch_strategy] %d passed, %d failed\n", g_pass, g_fail);

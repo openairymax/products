@@ -53,8 +53,13 @@ static float compute_weighted_score(const agent_info_t *agent, const weighted_da
     float perf_score = 1.0f;
     float trust_score = 1.0f;
 
+    /* cost_estimate <= 0 表示"未上报"，不能当作零成本。此前默认 1.0 是
+     * 成本因子的最高分，未上报成本的 agent 会稳压如实上报低成本的候选。
+     * 未知取量程中点作为中性值，既不奖励也不惩罚。 */
     if (agent->cost_estimate > 0) {
         cost_score = 1.0f / (1.0f + agent->cost_estimate);
+    } else {
+        cost_score = 0.5f;
     }
 
     perf_score = agent->success_rate;
