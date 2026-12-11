@@ -5,14 +5,15 @@ name: CI
 # （atomgit-only、update=none），其余直接追踪——cupolas 已从原叶子仓整体
 # 吸收并入并保留历史。模块的编译与测试由 agentrt 主仓构建系统统一装配
 # 执行（release 流水线覆盖），本仓不重复构建。
-# 流水线体系 L1 仓内快速门禁，2 作业 = 两个失败域：
-#   assembly-integrity —— 装配完整性：子模块按 pin 拉取、六模块非空、
-#     .gitmodules 与 gitlink 一致
-#   cognition-tests —— 认知模块的编译与单测。此前本仓只验装配存在性，
-#     模块的行为判据全部落在 agentrt 发布流水线里，而发布腿只构建产物、
-#     不跑产品层用例，于是 cognition 的单元测试长期无人执行（方案 §23.11
-#     IS-36 即由此漏检）。standalone 双模式构建契约正是为这种独立编译
-#     准备的：以 AGENTRT_ROOT 复用机制核的 cmake 模块与 commons 原子件。
+# 流水线体系 L1 仓内快速门禁，1 作业 = 装配完整性失败域：
+#   - 递归子模块按 pin 拉取（pin 指向不可达提交即红，防指针漂移）
+#   - 六模块目录非空 fail-closed（防空装配/误删）
+#   - .gitmodules 与 gitlink 一致性
+# 模块的行为判据不在本仓跑：cognition 的 standalone 构建要拉 atoms 叶子，
+# 该叶子为私有仓，认证令牌只存在于机制核仓（agentrt）的流水线上下文；
+# 仓库级 secret 需管理员权限写入（本仓 CI 实测 GH_TOKEN 为空，克隆 401）。
+# 故产品层单测落在 agentrt 的 quality-gate.yml `cognition-tests` 作业，
+# 判据与源码同源，不在本仓再建一份必然失败的影子门。
 # 作业数 ≤3 是本仓流水线判据；纯文档变更跳过。
 
 on:
@@ -70,49 +71,3 @@ jobs:
               || { echo "::error::$m has no C sources"; exit 1; }
           done
           echo '[OK] C source surface present in all modules'
-
-  cognition-tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: false
-
-      # 机制核以只读依赖身份检出：cognition 的 standalone 模式需要
-      # agentrt 的 cmake 模块、commons 原子件与 VERSION 三样东西，
-      # 叶子子模块（commons/atoms/…）由 agentrt 自己的脚本按 pin 拉取，
-      # 检出语义与主仓流水线单点同源。
-      - name: Checkout mechanism core (agentrt)
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          set -euo pipefail
-          git clone -q --depth 1 https://github.com/openairymax/agentrt.git \
-            "$RUNNER_TEMP/agentrt"
-          cd "$RUNNER_TEMP/agentrt"
-          bash .github/scripts/init-submodules.sh
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build \
-            libsqlite3-dev libcjson-dev libcurl4-openssl-dev \
-            libssl-dev zlib1g-dev libzstd-dev
-
-      # 构建树落在 runner 临时区：源码区内严禁构建（CMakeLists 有 FATAL 守卫），
-      # 且本仓源码区不落任何构建产物。
-      - name: Configure cognition (standalone)
-        run: |
-          cmake -S cognition -B "$RUNNER_TEMP/cog" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DAGENTRT_ROOT="$RUNNER_TEMP/agentrt"
-
-      # 只构建并运行 grad 策略用例：IS-36 的判据就落在这里，先让这一个
-      # 失败域进入常跑通道；其余用例随后续批次逐个入闸，避免一次引入
-      # 大量未经收敛的历史红。
-      - name: Build and run grad tests
-        run: |
-          cmake --build "$RUNNER_TEMP/cog" --target test_grad_strategy
-          ctest --test-dir "$RUNNER_TEMP/cog" -R cognition_grad --output-on-failure
