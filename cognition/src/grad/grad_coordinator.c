@@ -781,8 +781,6 @@ airy_err_t airy_grad_coordinator_execute(airy_grad_coordinator_t *coord,
     /* C13 决策③：A/B 共享的失败轮次环（仅 C 失败轮入环，J-16 依据末两条） */
     grad_hist_ring_t hist;
     __builtin_memset(&hist, 0, sizeof(hist));
-    /* C-8 做法③：当前轮计划是否由空 patch 产生（J-16 新增判定键） */
-    int patch_empty = 0;
     uint32_t k = 0;
     for (k = 0; k < coord->config.max_iterations; k++) {
         grad_pmode_t pmode = GRAD_PATCH_C;
@@ -994,23 +992,12 @@ airy_err_t airy_grad_coordinator_execute(airy_grad_coordinator_t *coord,
             break;
         }
 
-        if (no_prog || patch_empty) {
+        if (no_prog) {
             coord->stats.stopped = 1;
-            if (patch_empty) {
-                /* C-8 做法③：空 patch 本身就是无信息增益，第 2 轮即停并判
-                 * degraded（区别于缺陷重复导致的 J-16 无进展）。 */
-                coord->stats.degraded = 1;
-                AIRY_LOG_WARN("GRAD: empty patch in round %u (no plan change), "
-                              "stop (J-16)",
-                              (unsigned)k);
-                grad_progress(coord, 0, "grad_no_progress",
-                              "{\"action\":\"stop\",\"reason\":\"empty_patch\"}");
-            } else {
-                /* J-16：连续两轮缺陷码序列与修补范围完全相同 → 修复环已无
-                 * 信息增益，fail-closed 停止（不发第 3 轮），交上层人工/策略处置。 */
-                AIRY_LOG_WARN("GRAD: no progress between consecutive rounds, stop (J-16)");
-                grad_progress(coord, 0, "grad_no_progress", "{\"action\":\"stop\"}");
-            }
+            /* J-16：连续两轮缺陷码序列与修补范围完全相同 → 修复环已无
+             * 信息增益，fail-closed 停止（不发第 3 轮），交上层人工/策略处置。 */
+            AIRY_LOG_WARN("GRAD: no progress between consecutive rounds, stop (J-16)");
+            grad_progress(coord, 0, "grad_no_progress", "{\"action\":\"stop\"}");
             if (round.patch_json) {
                 AIRY_FREE(round.patch_json);
                 round.patch_json = NULL;
@@ -1066,9 +1053,22 @@ airy_err_t airy_grad_coordinator_execute(airy_grad_coordinator_t *coord,
             new_plan = merged;
         }
 
-        /* C-8 做法③：本轮修补产物与旧计划结构等价 = 空 patch（零信息增益）。
-         * 作为 J-16 新增判定键，交给本轮验证后的停止判定消费（第 2 轮即停）。 */
-        patch_empty = grad_plan_same(plan, new_plan);
+        /* C-8 做法③：修补产物与旧计划结构等价 = 空 patch（零信息增益）。
+         * 判据必须在本轮就地消费：留到下一轮停止判定时，迭代耗尽轮读到的
+         * 仍是上一轮的旧值，「轮次预算用完」会被误报成「J-16 无增益」
+         * （IS-36：rejections/a_calls 已走满而 stopped=1）。就地停也省掉
+         * 一轮注定无增益的验证。 */
+        if (grad_plan_same(plan, new_plan)) {
+            AIRY_LOG_WARN("GRAD: empty patch after round %u (no plan change), "
+                          "stop (J-16)",
+                          (unsigned)k);
+            grad_progress(coord, 0, "grad_no_progress",
+                          "{\"action\":\"stop\",\"reason\":\"empty_patch\"}");
+            coord->stats.stopped = 1;
+            coord->stats.degraded = 1;
+            airy_task_plan_free(new_plan);
+            break;
+        }
 
         if (plan_owned)
             airy_task_plan_free(plan);
