@@ -386,6 +386,16 @@ if(BUILD_TESTS)
     )
     target_link_libraries(test_cupolas_core cupolas)
 
+    # 守卫聚合层接线测试：init/cleanup 对称、is_enabled 就绪
+    add_executable(test_cupolas_guards tests/unit/test_cupolas_guards.c)
+    target_compile_definitions(test_cupolas_guards PRIVATE AIRY_COMPLIANCE_IMPL)
+    target_include_directories(test_cupolas_guards PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${COMMON_INCLUDE_DIRS}
+    )
+    target_link_libraries(test_cupolas_guards cupolas)
+
     # 错误码一致性测试
     # 验证 cupolas enum 与 commons AIRY_ERR_* 宏数值一致、CUPOLAS_* 段
     # 与 SEC_* 段不冲突、各模块错误码段区间互不重叠。该测试仅依赖头文件
@@ -467,6 +477,7 @@ if(BUILD_TESTS)
     endif()
 
     add_test(NAME cupolas_core_tests COMMAND test_cupolas_core)
+    add_test(NAME cupolas_guards_tests COMMAND test_cupolas_guards)
     add_test(NAME error_code_consistency_tests COMMAND test_error_code_consistency)
 
     # PEP：cupolas_init_pep 语义单测——不构造本地

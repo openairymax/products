@@ -228,6 +228,19 @@ static int cupolas_init_ex(const char *config_path, airy_err_t *error, int with_
         return cupolas_init_fail("calloc audit_logger", error);
     }
 
+    /* 守卫聚合层随安全穹顶一同建立：无守卫注册时检查返回零结果，行为与
+     * 未接线前等价；有注册即参与阻断判定。BUSY 表示外部已初始化，沿用。 */
+    guard_manager_config_t guard_cfg;
+    __builtin_memset(&guard_cfg, 0, sizeof(guard_cfg));
+    guard_cfg.max_guards = 32;
+    guard_cfg.max_pending_checks = 64;
+    guard_cfg.enable_priority_scheduling = true;
+    guard_cfg.default_timeout_ms = 5000;
+    int guard_rc = cupolas_guards_init(&guard_cfg);
+    if (guard_rc != CUPOLAS_OK && guard_rc != cupolas_ERROR_BUSY) {
+        return cupolas_init_fail("init guard manager", error);
+    }
+
     g_cupolas.initialized = 1;
     airy_mtx_unlock(&g_cupolas.lock);
 
@@ -293,6 +306,9 @@ void cupolas_cleanup(void)
         }
         CUPOLAS_LOG_INFO("cupolas_cleanup: [OK] permission engine destroyed");
     }
+
+    cupolas_guards_cleanup();
+    CUPOLAS_LOG_INFO("cupolas_cleanup: [OK] guard manager destroyed");
 
     cupolas_internal_config_cleanup(&g_cupolas.config);
 
