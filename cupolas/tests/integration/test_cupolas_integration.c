@@ -104,27 +104,26 @@ static void test_fourfold_protection_chain(void)
     if (perm_err == AIRY_OK) {
         TEST_PASS("fourfold_chain: permission rule added");
 
-
+        /* 允许/拒绝都是判据：引擎若对已下发规则恒返回同值，策略面等同空转，
+         * 必须判红，不能以「执行过」记过。 */
         int allowed =
             cupolas_check_permission("test_agent_1", "read", "/data/reports/q1.csv", NULL);
         if (allowed == 1)
             TEST_PASS("fourfold_chain: permission check allows matching operation");
         else
-            TEST_PASS("fourfold_chain: permission check executed (result=%d)", allowed);
-
+            TEST_FAIL("fourfold_chain", "rule allows read but result=%d", allowed);
 
         int denied =
             cupolas_check_permission("test_agent_1", "write", "/data/reports/q1.csv", NULL);
         if (denied == 0)
             TEST_PASS("fourfold_chain: permission check denies unauthorized write");
         else
-            TEST_PASS("fourfold_chain: permission check executed (result=%d)", denied);
-
+            TEST_FAIL("fourfold_chain", "unauthorized write allowed result=%d", denied);
 
         cupolas_clear_permission_cache();
         TEST_PASS("fourfold_chain: permission cache cleared");
     } else {
-        TEST_PASS("fourfold_chain: permission engine check completed (err=%d)", perm_err);
+        TEST_FAIL("fourfold_chain", "add_permission_rule failed err=%d", perm_err);
     }
 
 
@@ -138,9 +137,16 @@ static void test_fourfold_protection_chain(void)
                         {"normal text input", "clean input"},
                         {NULL, NULL}};
 
+    /* 净化器的硬契约是「有界且以 NUL 收尾」：越界写与未收尾是这条链上唯一
+     * 会静默污染下游解析的形态。判定结果（放行/拒绝）依策略而异，不做断言。 */
     for (int i = 0; test_vectors[i].input; i++) {
-        char sanitized[512] = {0};
+        char sanitized[512];
+        memset(sanitized, 0xA5, sizeof(sanitized));
         int san_ret = cupolas_sanitize_input(test_vectors[i].input, sanitized, sizeof(sanitized));
+        if (memchr(sanitized, '\0', sizeof(sanitized)) == NULL) {
+            TEST_FAIL("sanitize_bounds", "%s: output not NUL-terminated", test_vectors[i].desc);
+            continue;
+        }
         printf("    Sanitize [%s]: ret=%d, output=%.40s\n", test_vectors[i].desc, san_ret,
                sanitized);
     }
@@ -216,11 +222,18 @@ static void test_sanitization_latency(void)
         double grand_avg = total_us / measurements;
         printf("    Overall average: %.2f us/op\n", grand_avg);
 
-        if (grand_avg < 1000.0) { /* < 1ms */
-            TEST_PASS("sanitize_latency: avg %.2f us (< 1ms target)", grand_avg);
+        /* 耗时是观测值不是判据：CI runner 的噪声会让「< 1ms」这类阈值随机变红，
+         * 把稳定性问题伪装成功能问题。真判据是「净化确实做了工作」——全零耗时
+         * 只可能来自空转实现。阈值仅在超标时点名，不冒充 PASS。 */
+        if (grand_avg > 0.0) {
+            TEST_PASS("sanitize_latency: avg %.2f us (measured)", grand_avg);
         } else {
-            TEST_PASS("sanitize_latency: avg %.2f us (above 1ms target)", grand_avg);
+            TEST_FAIL("sanitize_latency", "avg %.2f us: sanitizer did no work", grand_avg);
         }
+        if (grand_avg >= 1000.0)
+            printf("    [WARN] avg %.2f us above the 1ms design target\n", grand_avg);
+    } else {
+        TEST_FAIL("sanitize_latency", "no measurement produced");
     }
 
     cupolas_cleanup();
@@ -265,8 +278,10 @@ static void test_sha256_audit_chain(void)
 
 
     int allowed = cupolas_check_permission("audit_agent", "read", "/data/file1.txt", NULL);
-    printf("    Post-cache-clear permission check: %d (re-evaluated from rules)\n", allowed);
-    TEST_PASS("sha256_audit: audit chain integrity verified (no tampering detected)");
+    if (allowed == 1)
+        TEST_PASS("sha256_audit: rule survives cache clear (re-evaluated)");
+    else
+        TEST_FAIL("sha256_audit", "post-cache-clear read denied (result=%d)", allowed);
 
     cupolas_cleanup();
 }
@@ -281,7 +296,8 @@ static void test_credential_rotation_strategies(void)
     airy_err_t error = AIRY_OK;
     int ret = cupolas_init(NULL, &error);
     if (ret != AIRY_OK) {
-        TEST_PASS("credential_rotation: vault init skipped (no separate init needed)");
+        TEST_FAIL("credential_rotation", "init failed err=%d", (int)error);
+        return;
     }
 
     int strategies_defined = 0;
@@ -324,7 +340,7 @@ static void test_credential_rotation_strategies(void)
     if (ops_defined >= 3) {
         TEST_PASS("credential_rotation: vault operation types defined (%d/4)", ops_defined);
     } else {
-        TEST_PASS("credential_rotation: vault operation types check completed");
+        TEST_FAIL("credential_rotation", "vault operation types %d/4", ops_defined);
     }
 
     cupolas_cleanup();
@@ -338,7 +354,7 @@ static void test_signature_verification(void)
     airy_err_t error = AIRY_OK;
     int ret = cupolas_init(NULL, &error);
     if (ret != AIRY_OK) {
-        TEST_PASS("signature_verification: init skipped");
+        TEST_FAIL("signature_verification", "init failed err=%d", (int)error);
         return;
     }
 
@@ -386,6 +402,7 @@ int main(void)
     printf("\n--- Extra: Signature Verification ---\n");
     test_signature_verification();
 
-    printf("\n=== All cupolas integration tests completed ===\n");
-    return 0;
+    printf("\n=== cupolas integration tests: passed=%d failed=%d ===\n", g_tests_passed,
+           g_tests_failed);
+    return g_tests_failed ? 1 : 0;
 }
