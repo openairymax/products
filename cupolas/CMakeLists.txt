@@ -576,7 +576,8 @@ if(BUILD_TESTS)
     target_link_libraries(test_cupolas_security cupolas)
     add_test(NAME cupolas_security_tests COMMAND test_cupolas_security)
 
-    # 并发压力金丝雀：64 线程×10K 权限检查，非断言型（仅崩溃/挂死判失败）。
+    # 并发压力判据：64 线程并发权限检查/审计写入/缓存争用，任一腿出现
+    # 线程起不来、返回值与策略期望不符、审计条目丢失或缓存零命中即判红。
     # RUN_SERIAL 隔离资源争抢，TIMEOUT 兜底无限挂起。
     add_executable(test_stress_concurrent tests/stress/test_stress_concurrent.c)
     target_compile_definitions(test_stress_concurrent PRIVATE AIRY_COMPLIANCE_IMPL)
