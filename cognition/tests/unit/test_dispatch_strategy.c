@@ -152,6 +152,36 @@ static void test_weighted_unknown_cost(void)
     s->destroy(s);
 }
 
+/* 空注册表：迫使 ML 策略走 candidates 路径，避免 registry 分支遮蔽被测样本 */
+static airy_err_t fake_get_agents_empty(void *ctx, const char *role, agent_info_t ***out_agents,
+                                        size_t *out_count)
+{
+    (void)ctx;
+    (void)role;
+    *out_agents = NULL;
+    *out_count = 0;
+    return AIRY_SUCCESS;
+}
+
+/* 未上报成本在 ML 策略里同样不得等于"成本维满分"（与 weighted 同一错误面） */
+static void test_ml_unknown_cost(void)
+{
+    agent_info_t unknown = {(char *)"agent-unknown", (char *)"worker", 0.0f, 0.9f, 0.9f, 5};
+    agent_info_t cheap = {(char *)"agent-cheap", (char *)"worker", 0.1f, 0.9f, 0.9f, 5};
+    const void *cands[2] = {&unknown, &cheap};
+
+    airy_dispatching_strategy_t *s =
+        airy_dispatching_ml_create(NULL, (void *)0x1, fake_get_agents_empty);
+    CHECK(s != NULL, "ml unknown-cost create", "创建失败");
+
+    char *sel = NULL;
+    airy_err_t err = s->dispatch(&g_task, cands, 2, s->data, &sel);
+    CHECK(err == AIRY_SUCCESS && sel && strcmp(sel, "agent-cheap") == 0,
+          "ml unknown cost is neutral", "未上报成本的 agent 被 ML 当成最优");
+    AIRY_FREE(sel);
+    s->destroy(s);
+}
+
 static void test_ml(void)
 {
     airy_dispatching_strategy_t *s =
@@ -190,6 +220,7 @@ int main(void)
     test_weighted();
     test_weighted_unknown_cost();
     test_ml();
+    test_ml_unknown_cost();
 
     printf("\n[dispatch_strategy] %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

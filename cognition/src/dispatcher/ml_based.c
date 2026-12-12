@@ -50,8 +50,11 @@ enum ml_feature_index {
 
 static float normalize_cost(float cost)
 {
+    /* cost_estimate <= 0 表示"未上报"：不能当作零成本。此前返回 1.0 等于把
+     * 哑端点钉在成本维满分，与 weighted 的同类缺陷是同一错误面——未上报应
+     * 中性（0.5），不参与"最优"比较。 */
     if (cost <= 0.0f)
-        return 1.0f;
+        return 0.5f;
     return 1.0f / (1.0f + cost);
 }
 
