@@ -576,6 +576,17 @@ if(BUILD_TESTS)
     target_link_libraries(test_cupolas_security cupolas)
     add_test(NAME cupolas_security_tests COMMAND test_cupolas_security)
 
+    # 网络安全统计接线：每个对外计数都必须在真实决策点自增（0.1.21 §45.91）。
+    add_executable(test_cupolas_net_stats tests/unit/test_cupolas_net_stats.c)
+    target_compile_definitions(test_cupolas_net_stats PRIVATE AIRY_COMPLIANCE_IMPL)
+    target_include_directories(test_cupolas_net_stats PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${COMMON_INCLUDE_DIRS}
+    )
+    target_link_libraries(test_cupolas_net_stats cupolas Threads::Threads OpenSSL::SSL OpenSSL::Crypto)
+    add_test(NAME cupolas_net_stats_tests COMMAND test_cupolas_net_stats)
+
     # 并发压力判据：64 线程并发权限检查/审计写入/缓存争用，任一腿出现
     # 线程起不来、返回值与策略期望不符、审计条目丢失或缓存零命中即判红。
     # RUN_SERIAL 隔离资源争抢，TIMEOUT 兜底无限挂起。

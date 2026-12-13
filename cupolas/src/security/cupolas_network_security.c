@@ -22,6 +22,17 @@
 
 cupolas_net_security_state_t g_net_security;
 
+/* 统计计数写入点。模块未初始化时互斥量尚未建立，跳过计数而不是对未初始化
+ * 的锁加锁；TLS 校验接口在初始化前后都可调用。 */
+static void net_stat_bump(uint64_t *slot)
+{
+    if (!g_net_security.initialized)
+        return;
+    airy_mtx_lock(&g_net_security.lock);
+    (*slot)++;
+    airy_mtx_unlock(&g_net_security.lock);
+}
+
 void cupolas_free_filter_rule(cupolas_net_filter_rule_t *rule)
 {
     if (!rule)
@@ -77,6 +88,7 @@ int cupolas_net_security_init(const cupolas_tls_config_t *manager)
         g_net_security.manager.tls.min_version = CUPOLAS_TLS_1_2;
         g_net_security.manager.tls.max_version = CUPOLAS_TLS_1_3;
         g_net_security.manager.verify_mode = CUPOLAS_CERT_REQUIRED;
+        g_net_security.manager.verify_hostname = true;
         g_net_security.manager.http.enforce_https = true;
         g_net_security.manager.http.hsts_enabled = true;
         g_net_security.manager.http.hsts_max_age = 31536000;
@@ -200,6 +212,7 @@ int cupolas_tls_verify_cert(const char *cert_path, const char *hostname,
 
     if (!cert) {
         *result = CUPOLAS_CERT_REQUIRED;
+        net_stat_bump(&g_net_security.stats.cert_errors);
         return AIRY_ERR_UNKNOWN;
     }
 
@@ -212,12 +225,14 @@ int cupolas_tls_verify_cert(const char *cert_path, const char *hostname,
 
     if (before_cmp > 0) {
         *result = CUPOLAS_CERT_REQUIRED;
+        net_stat_bump(&g_net_security.stats.cert_errors);
         X509_free(cert);
         return 0;
     }
 
     if (after_cmp < 0) {
         *result = CUPOLAS_CERT_REQUIRED;
+        net_stat_bump(&g_net_security.stats.cert_errors);
         X509_free(cert);
         return 0;
     }
@@ -229,6 +244,7 @@ int cupolas_tls_verify_cert(const char *cert_path, const char *hostname,
 
         if (match != 1) {
             *result = CUPOLAS_CERT_REQUIRED;
+            net_stat_bump(&g_net_security.stats.hostname_mismatches);
             X509_free(cert);
             return 0;
         }
@@ -266,6 +282,7 @@ int cupolas_tls_verify_cert_chain(const char *cert_chain, size_t chain_len,
 
     if (sk_X509_num(certs) == 0) {
         *result = CUPOLAS_CERT_REQUIRED;
+        net_stat_bump(&g_net_security.stats.cert_errors);
         sk_X509_free(certs);
         X509_STORE_CTX_free(ctx);
         X509_STORE_free(store);
@@ -276,6 +293,7 @@ int cupolas_tls_verify_cert_chain(const char *cert_chain, size_t chain_len,
 
     if (X509_verify_cert(ctx) != 1) {
         *result = CUPOLAS_CERT_REQUIRED;
+        net_stat_bump(&g_net_security.stats.cert_errors);
     }
 
     X509_STORE_CTX_free(ctx);
@@ -347,8 +365,18 @@ int cupolas_tls_check_connection(const char *hostname, uint16_t port, cupolas_ce
     SSL_set_fd(ssl, sock);
     SSL_set_tlsext_host_name(ssl, hostname);
 
+    /* 证书校验策略必须落到 SSL 对象上，否则 SSL_get_verify_result 永远是
+     * X509_V_OK（未执行校验），"强校验"只是配置里的一个字段。 */
+    if (g_net_security.manager.verify_mode != CUPOLAS_CERT_NONE)
+        SSL_set_verify(ssl, SSL_VERIFY_PEER, NULL);
+    if (g_net_security.manager.verify_hostname)
+        SSL_set1_host(ssl, hostname);
+
+    net_stat_bump(&g_net_security.stats.tls_handshakes);
+
     int ssl_result = SSL_connect(ssl);
     if (ssl_result != 1) {
+        net_stat_bump(&g_net_security.stats.tls_failures);
         int err = SSL_get_error(ssl, ssl_result);
         switch (err) {
         case SSL_ERROR_SSL:
@@ -370,8 +398,13 @@ int cupolas_tls_check_connection(const char *hostname, uint16_t port, cupolas_ce
         return 0;
     }
 
-    if (SSL_get_verify_result(ssl) != X509_V_OK) {
+    long verify = SSL_get_verify_result(ssl);
+    if (verify != X509_V_OK) {
         *result = CUPOLAS_CERT_REQUIRED;
+        if (verify == X509_V_ERR_HOSTNAME_MISMATCH)
+            net_stat_bump(&g_net_security.stats.hostname_mismatches);
+        else
+            net_stat_bump(&g_net_security.stats.cert_errors);
     }
 
     SSL_free(ssl);

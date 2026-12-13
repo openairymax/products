@@ -49,6 +49,10 @@
 typedef struct {
     cupolas_net_filter_rule_t rule;
     int active;
+    /* RATE_LIMIT 动作的固定窗口计数器：窗口内放行次数达上限后本窗口剩余请求一律拒绝。
+     * 全部读写都在 g_net_security.lock 之内，不需要额外的原子操作。 */
+    uint64_t window_start_ns;
+    uint32_t window_hits;
 } filter_rule_entry_t;
 
 typedef struct {

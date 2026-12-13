@@ -16,6 +16,7 @@
 
 #include "airy_memory.h"
 #include "cupolas_network_security_internal.h"
+#include "platform_misc.h"
 
 static int cupolas_match_url_pattern(const char *pattern, const char *url)
 {
@@ -26,6 +27,31 @@ static int cupolas_match_url_pattern(const char *pattern, const char *url)
         return 1;
 
     return strstr(url, pattern) != NULL;
+}
+
+#define CUPOLAS_RATE_WINDOW_NS 1000000000ULL
+
+/* RATE_LIMIT 动作的固定窗口配额：窗口 1 秒，配额取 burst_limit，未设置时退回
+ * rate_limit。返回 1 表示本窗口仍有配额并已占用一格，0 表示超限。
+ * 调用方必须持有 g_net_security.lock。 */
+static int ratelimit_take(filter_rule_entry_t *entry)
+{
+    uint32_t quota = entry->rule.burst_limit ? entry->rule.burst_limit : entry->rule.rate_limit;
+
+    if (quota == 0)
+        return 1;
+
+    uint64_t now = airy_time_ns();
+    if (entry->window_start_ns == 0 || now - entry->window_start_ns >= CUPOLAS_RATE_WINDOW_NS) {
+        entry->window_start_ns = now;
+        entry->window_hits = 0;
+    }
+
+    if (entry->window_hits >= quota)
+        return 0;
+
+    entry->window_hits++;
+    return 1;
 }
 
 int cupolas_net_check_access(const char *host, uint16_t port, cupolas_proto_t protocol,
@@ -62,10 +88,19 @@ int cupolas_net_check_access(const char *host, uint16_t port, cupolas_proto_t pr
                 return 1;
             case CUPOLAS_FW_DENY:
                 g_net_security.stats.blocked_connections++;
+                g_net_security.stats.firewall_blocks++;
+                airy_mtx_unlock(&g_net_security.lock);
+                return 0;
+            case CUPOLAS_FW_RATE_LIMIT:
+                if (ratelimit_take(&g_net_security.filter_rules[i])) {
+                    airy_mtx_unlock(&g_net_security.lock);
+                    return 1;
+                }
+                g_net_security.stats.rate_limit_hits++;
+                g_net_security.stats.blocked_connections++;
                 airy_mtx_unlock(&g_net_security.lock);
                 return 0;
             case CUPOLAS_FW_LOG:
-            case CUPOLAS_FW_RATE_LIMIT:
                 airy_mtx_unlock(&g_net_security.lock);
                 return 1;
             }
@@ -125,6 +160,16 @@ int cupolas_net_check_url(const char *url, const char *method)
                 airy_mtx_unlock(&g_net_security.lock);
                 return 1;
             case CUPOLAS_FW_DENY:
+                g_net_security.stats.blocked_connections++;
+                g_net_security.stats.firewall_blocks++;
+                airy_mtx_unlock(&g_net_security.lock);
+                return 0;
+            case CUPOLAS_FW_RATE_LIMIT:
+                if (ratelimit_take(&g_net_security.filter_rules[i])) {
+                    airy_mtx_unlock(&g_net_security.lock);
+                    return 1;
+                }
+                g_net_security.stats.rate_limit_hits++;
                 g_net_security.stats.blocked_connections++;
                 airy_mtx_unlock(&g_net_security.lock);
                 return 0;
