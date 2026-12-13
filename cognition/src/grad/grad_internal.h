@@ -598,6 +598,14 @@ typedef struct grad_defect {
 #define GRAD_PATCH_MAX_NODES 8
 
 /**
+ * @brief 计划节点定位：返回 id 所在下标，未找到返回 task_plan_node_count。
+ *
+ * 修补域（scope 生成、合并）与视图域（邻居序列化）共用同一判据——「不在
+ * 计划内」的唯一表示是越界下标，避免各侧各写一份 0/-1 约定。
+ */
+size_t grad_node_index(const airy_task_plan_t *plan, const char *id);
+
+/**
  * @brief 计算 Δk 修补 scope：unique(defects.node_id) 经一阶闭包上界裁定。
  *
  * scope 空 / defect 节点不在计划内 → AIRY_EINVAL（G55：模板 patch 不重绘）；
@@ -784,7 +792,8 @@ airy_err_t grad_arb_fail_defects(const grad_arb_fail_t *fail, grad_defect_t **ou
  */
 void grad_arb_fail_free(grad_arb_fail_t *fail);
 
-/* grad_patch.c — C13 失败输入片段序列化（§5.2b.11 七字段来源） */
+/* grad_json.c — schema v1 视图序列化（计划/节点/邻居/历史/C 报告；
+ * C13 失败输入片段的七字段来源） */
 
 /** @brief 单节点 schema v1 视图 JSON（深度 1 失败节点自身）。 */
 airy_err_t grad_node_to_json(const airy_task_node_t *node, char **out_json);

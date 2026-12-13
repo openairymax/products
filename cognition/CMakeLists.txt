@@ -196,8 +196,11 @@ set(COGNITION_SOURCES
     src/grad/plan_schema.c
     # GRAD 计划缺省元数据推导（0.1.20 C4）
     src/grad/plan_metadata.c
-    # GRAD C6 增量修补域：Δk scope / B patch 构建 / 计划合并 / 序列化复验
+    # GRAD C6 增量修补域：Δk scope / B patch 构建 / 计划合并
     src/grad/grad_patch.c
+    # GRAD schema v1 视图序列化（pn_cap / 邻居 / 轮次历史 / C 面报告的
+    # pbuf 落字），自 grad_patch.c 拆出以守单文件行数上限，零逻辑改动
+    src/grad/grad_json.c
     # GRAD C2 裁决契约解析（§5.2b.4 输出强校验）
     src/grad/grad_verdict.c
     # MC/TC 认知基座策略载荷（0.1.19 M5-4 §268，自 atoms/coreloopthree
