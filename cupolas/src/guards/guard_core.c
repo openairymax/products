@@ -396,6 +396,22 @@ int guard_manager_check_sync(guard_manager_t *manager, const guard_context_t *co
             }
         } else {
             priv->stats.error_checks++;
+
+            /* 守卫求值失败不得等于放行：以阻断建议入结果，由调用方按同一
+             * 判定接管。此前只记 error_checks 就 continue，聚合层一旦有
+             * 守卫实现出错，安全穹顶会静默回到"没有检查"的状态。 */
+            if (result_count < max_results) {
+                guard_result_t *blocked = &results[result_count];
+                __builtin_memset(blocked, 0, sizeof(*blocked));
+                blocked->risk_level = RISK_LEVEL_HIGH;
+                blocked->recommended_action = GUARD_ACTION_BLOCK;
+                blocked->risk_type = "guard_error";
+                blocked->description = "guard evaluation failed";
+                blocked->confidence = 1.0f;
+                result_count++;
+                priv->stats.risky_checks++;
+                priv->stats.blocked_operations++;
+            }
         }
 
         uint64_t current_time = airy_time_ns();

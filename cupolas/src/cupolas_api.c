@@ -26,18 +26,24 @@ const char *cupolas_version(void)
 }
 
 /* guard 同步审查机制件：管理器就绪检查、同步检查与中风险阻断判定为机制；
- * 审计落账与拦截返回路径为策略，由调用方持有。命中阻断返回 true。 */
+ * 审计落账与拦截返回路径为策略，由调用方持有。命中阻断返回 true。
+ * 启用态下管理器缺失或求值失败一律视为阻断：安全面不接受"检查坏了"这种
+ * 中间态，否则守卫层故障会静默退化为放行。 */
 bool dome_guard_deny(const guard_context_t *ctx)
 {
-    guard_manager_t *gm = cupolas_guards_is_enabled() ? cupolas_guards_get_manager() : NULL;
-    if (!gm) {
+    if (!cupolas_guards_is_enabled()) {
         return false;
+    }
+
+    guard_manager_t *gm = cupolas_guards_get_manager();
+    if (!gm) {
+        return true;
     }
 
     guard_result_t results[CUPOLAS_GUARD_MAX_RESULTS];
     size_t actual = 0;
     if (guard_manager_check_sync(gm, ctx, results, CUPOLAS_GUARD_MAX_RESULTS, &actual) != 0) {
-        return false;
+        return true;
     }
 
     for (size_t i = 0; i < actual; i++) {
