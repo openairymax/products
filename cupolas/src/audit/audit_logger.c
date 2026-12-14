@@ -15,9 +15,6 @@
 #include "security/cupolas_error.h"
 #include "utils/cupolas_utils.h"
 
-#include "memory_prealloc.h"
-
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,82 +26,6 @@
 #define DEFAULT_QUEUE_SIZE 10000
 #define DEFAULT_BATCH_SIZE 100
 #define DEFAULT_FLUSH_INTERVAL_MS 1000
-
-#define AUDIT_OOM_PREALLOC_EVENTS 64
-
-/* ============================================================================
- * SEC-13.2: preallocated OOM audit-event pool.
- *
- * A ring buffer of 64 audit entries is preallocated at startup. On OOM the
- * events are written into this buffer so no audit event is lost. Static
- * arrays only: zero runtime allocations.
- * ============================================================================ */
-
-static audit_entry_t g_audit_oom_entries[AUDIT_OOM_PREALLOC_EVENTS];
-
-static size_t g_audit_oom_write_index = 0;
-
-static size_t g_audit_oom_used_count = 0;
-
-static airy_mtx_t g_audit_oom_lock;
-
-static bool g_audit_oom_initialized = false;
-
-/**
- * @brief Initialize the OOM prealloc pool (SEC-13.2)
- *
- * Initialized on the first audit_logger_create() call.
- * No memory allocation: backed by a static array.
- */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-static void audit_oom_pool_init(void)
-{
-    if (g_audit_oom_initialized) {
-        return;
-    }
-
-    airy_mtx_init(&g_audit_oom_lock);
-    __builtin_memset(g_audit_oom_entries, 0, sizeof(g_audit_oom_entries));
-    g_audit_oom_write_index = 0;
-    g_audit_oom_used_count = 0;
-    g_audit_oom_initialized = true;
-}
-
-/**
- * @brief Allocate an audit entry from the OOM prealloc pool (SEC-13.2)
- *
- * Called when the normal audit_entry_create() fails. Takes a slot from the
- * ring buffer without calling the system malloc.
- *
- * @return Audit entry pointer, or NULL if the pool is exhausted
- */
-static audit_entry_t *audit_oom_pool_alloc(void)
-{
-    if (!g_audit_oom_initialized) {
-        return NULL;
-    }
-
-    airy_mtx_lock(&g_audit_oom_lock);
-
-    if (g_audit_oom_used_count >= AUDIT_OOM_PREALLOC_EVENTS) {
-
-        audit_entry_t *entry = &g_audit_oom_entries[g_audit_oom_write_index];
-        __builtin_memset(entry, 0, sizeof(audit_entry_t));
-        g_audit_oom_write_index = (g_audit_oom_write_index + 1) % AUDIT_OOM_PREALLOC_EVENTS;
-        airy_mtx_unlock(&g_audit_oom_lock);
-        return entry;
-    }
-
-    audit_entry_t *entry = &g_audit_oom_entries[g_audit_oom_write_index];
-    __builtin_memset(entry, 0, sizeof(audit_entry_t));
-    g_audit_oom_write_index = (g_audit_oom_write_index + 1) % AUDIT_OOM_PREALLOC_EVENTS;
-    g_audit_oom_used_count++;
-
-    airy_mtx_unlock(&g_audit_oom_lock);
-    return entry;
-}
-#pragma GCC diagnostic pop
 
 struct audit_logger {
     audit_queue_t *queue;
@@ -243,6 +164,30 @@ void audit_logger_destroy(audit_logger_t *logger)
     AIRY_FREE(logger);
 }
 
+/* OOM 兜底：正常条目分配失败时，用栈上条目直接落盘。字符串借用调用方
+ * 生命周期（本函数同步完成封链与写盘），全程零运行期分配；封链使紧急
+ * 条目仍计入哈希链，离线校验不会在此处断链。 */
+static void audit_oom_emit(audit_logger_t *logger, audit_event_type_t type, const char *agent_id,
+                           const char *action, const char *resource, const char *detail, int result)
+{
+    audit_entry_t entry;
+    __builtin_memset(&entry, 0, sizeof(entry));
+    entry.timestamp_ms = airy_time_wall_ms();
+    entry.type = type;
+    entry.result = result;
+    entry.agent_id = (char *)agent_id;
+    entry.action = (char *)action;
+    entry.resource = (char *)resource;
+    entry.detail = (char *)detail;
+    audit_chain_seal(&entry);
+
+    AIRY_LOG_WARN("audit_logger_log: OOM emergency path, type=%d agent_id=%s action=%s",
+                  (int)type, agent_id ? agent_id : "(null)", action ? action : "(null)");
+
+    if (audit_rotator_write(logger->rotator, &entry) != cupolas_OK)
+        atomic_fetch_add_64(&logger->total_failed, 1, memory_order_seq_cst);
+}
+
 int audit_logger_log(audit_logger_t *logger, audit_event_type_t type, const char *agent_id,
                      const char *action, const char *resource, const char *detail, int result)
 {
@@ -253,37 +198,7 @@ int audit_logger_log(audit_logger_t *logger, audit_event_type_t type, const char
 
     audit_entry_t *entry = audit_entry_create(type, agent_id, action, resource, detail, result);
     if (!entry) {
-        /* SEC-13: Fallback to pre-allocated audit buffer under OOM */
-        void *emergency_buf = airy_prealloc_acquire(AIRY_PREALLOC_AUDIT);
-        if (emergency_buf) {
-            AIRY_LOG_WARN("audit_logger_log: using emergency buffer fallback for type=%d, agent_id=%s, "
-                     "action=%s",
-                     (int)type, agent_id ? agent_id : "(null)", action ? action : "(null)");
-            /* Write a minimal audit record to the emergency buffer */
-            int written = snprintf((char *)emergency_buf, AIRY_PREALLOC_AUDIT_BUF_SIZE,
-                                   "{\"type\":%d,\"agent_id\":\"%s\",\"action\":\"%s\","
-                                   "\"resource\":\"%s\",\"detail\":\"%s\",\"result\":%d,"
-                                   "\"emergency\":true}\n",
-                                   (int)type, agent_id ? agent_id : "", action ? action : "",
-                                   resource ? resource : "", detail ? detail : "", result);
-
-            if (written > 0 && (size_t)written < AIRY_PREALLOC_AUDIT_BUF_SIZE) {
-                /* Write emergency audit entry directly via rotator */
-                if (logger->rotator) {
-                    /* Construct a minimal entry from the emergency buffer
-                     * for the rotator to write */
-                    audit_entry_t *oom_entry = audit_oom_pool_alloc();
-                    if (oom_entry) {
-                        oom_entry->type = type;
-                        oom_entry->timestamp_ms = 0; /* best-effort */
-                        oom_entry->result = result;
-                        audit_rotator_write(logger->rotator, oom_entry);
-                    }
-                }
-            }
-
-            airy_prealloc_release(AIRY_PREALLOC_AUDIT);
-        }
+        audit_oom_emit(logger, type, agent_id, action, resource, detail, result);
         return cupolas_ERROR_NO_MEMORY;
     }
 
