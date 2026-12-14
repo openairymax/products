@@ -158,6 +158,7 @@ set(CUPOLAS_SOURCES
     src/sanitizer/sanitizer_cache.c
     src/workbench/workbench.c
     src/workbench/workbench_limits.c
+    src/workbench/workbench_limits_config.c
     src/security/cupolas_error.c
     src/guards/guard_core.c
     src/guards/guard_integration.c
@@ -233,6 +234,7 @@ set(CUPOLAS_HEADERS
     src/sanitizer/sanitizer_cache.h
     src/workbench/workbench.h
     src/workbench/workbench_limits.h
+    src/workbench/workbench_limits_internal.h
     src/security/cupolas_signature.h
     src/security/cupolas_vault.h
     src/security/cupolas_vault_keyring.h
