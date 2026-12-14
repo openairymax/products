@@ -158,6 +158,8 @@ set(COGNITION_SOURCES
     # 分发面，载荷经 payload_registry 注表装配）
     src/planner/hierarchical.c
     src/planner/ml_planner.c
+    # 0.1.21 G24 拆件：规则分解域（规则表、GRAD 元数据、计划构建）
+    src/planner/ml_planner_rule.c
     src/planner/reactive.c
     src/planner/reflective.c
     src/planner/reflective_dual_think.c
