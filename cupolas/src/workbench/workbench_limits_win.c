@@ -138,14 +138,14 @@ static uint32_t win_child_procs(DWORD self_pid)
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE)
         return 1;
-    PROCESSENTRY32A pe;
+    PROCESSENTRY32 pe;
     pe.dwSize = sizeof(pe);
     uint32_t count = 1;
-    if (Process32FirstA(snap, &pe)) {
+    if (Process32First(snap, &pe)) {
         do {
             if (pe.th32ParentProcessID == self_pid)
                 count++;
-        } while (Process32NextA(snap, &pe));
+        } while (Process32Next(snap, &pe));
     }
     CloseHandle(snap);
     return count;
