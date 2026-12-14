@@ -203,37 +203,21 @@ char *gateway_dispatch_handle(void *request, void *user_data)
 
     /* L0 传输级方法（非能力，不入能力注册表）：ping / shutdown */
     if (strcmp(method->valuestring, "ping") == 0) {
-        cJSON *id = cJSON_GetObjectItem(root, "id");
         cJSON *out = cJSON_CreateObject();
-        cJSON_AddStringToObject(out, "jsonrpc", "2.0");
-        if (id && cJSON_IsNumber(id)) {
-            cJSON_AddNumberToObject(out, "id", id->valuedouble);
-        } else {
-            cJSON_AddNullToObject(out, "id");
-        }
         cJSON *result = cJSON_CreateObject();
         cJSON_AddStringToObject(result, "status", "ok");
         cJSON_AddItemToObject(out, "result", result);
-        resp = cJSON_PrintUnformatted(out);
-        cJSON_Delete(out);
+        resp = gateway_dispatch_jsonrpc_emit(out, cJSON_GetObjectItem(root, "id"));
     } else if (strcmp(method->valuestring, "shutdown") == 0) {
         /* Standard L2 method <ns>.shutdown (02-l2-service-protocol.md §6.1:
          * graceful stop). Build the success response first, then invoke the
          * host callback to trigger the real graceful exit (main loop exits),
          * so the response is not cut off by the shutdown. */
-        cJSON *id = cJSON_GetObjectItem(root, "id");
         cJSON *out = cJSON_CreateObject();
-        cJSON_AddStringToObject(out, "jsonrpc", "2.0");
-        if (id && cJSON_IsNumber(id)) {
-            cJSON_AddNumberToObject(out, "id", id->valuedouble);
-        } else {
-            cJSON_AddNullToObject(out, "id");
-        }
         cJSON *result = cJSON_CreateObject();
         cJSON_AddStringToObject(result, "status", "shutting_down");
         cJSON_AddItemToObject(out, "result", result);
-        resp = cJSON_PrintUnformatted(out);
-        cJSON_Delete(out);
+        resp = gateway_dispatch_jsonrpc_emit(out, cJSON_GetObjectItem(root, "id"));
         if (ctx->on_shutdown) {
             ctx->on_shutdown(ctx->shutdown_user_data);
         } else {
@@ -422,20 +406,8 @@ static char *l0_status(const char *method, void *service, const cJSON *id)
         cJSON_Delete(result);
         return NULL;
     }
-    cJSON_AddStringToObject(out, "jsonrpc", "2.0");
-    if (id && cJSON_IsString(id)) {
-        cJSON_AddStringToObject(out, "id", id->valuestring);
-    } else if (id && cJSON_IsNumber(id)) {
-        cJSON_AddNumberToObject(out, "id", id->valuedouble);
-    } else {
-        cJSON *nid = cJSON_CreateNull();
-        if (nid)
-            cJSON_AddItemToObject(out, "id", nid);
-    }
     cJSON_AddItemToObject(out, "result", result);
-    char *resp = cJSON_PrintUnformatted(out);
-    cJSON_Delete(out);
-    return resp;
+    return gateway_dispatch_jsonrpc_emit(out, id);
 }
 
 char *gateway_dispatch_protocol_entry(void *request, void *user_data)

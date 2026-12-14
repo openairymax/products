@@ -68,6 +68,11 @@ char *gateway_dispatch_jsonrpc_error(int code, const char *msg, const cJSON *id)
  */
 char *gateway_dispatch_jsonrpc_emit(cJSON *rroot, const cJSON *req_id)
 {
+    /* 响应封装的唯一出口：jsonrpc 版本、id 重写、序列化、所有权移交。
+     * 此前 ping / shutdown / l0_status 各自手搓同一段信封，三处对 id 的
+     * 类型判定还不一致（只认 number 的实现会把字符串 id 降级成 null）。 */
+    if (!cJSON_GetObjectItem(rroot, "jsonrpc"))
+        cJSON_AddStringToObject(rroot, "jsonrpc", "2.0");
     cJSON *svc_id = cJSON_GetObjectItem(rroot, "id");
     if (svc_id)
         cJSON_DeleteItemFromObject(rroot, "id");
