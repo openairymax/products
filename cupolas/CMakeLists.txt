@@ -565,6 +565,18 @@ if(BUILD_TESTS)
     target_link_libraries(test_audit_overflow cupolas)
     add_test(NAME audit_overflow_tests COMMAND test_audit_overflow)
 
+    # 审计链原子提交：并发写盘顺序与哈希链一致，失败提交回滚不推进链尾
+    add_executable(test_audit_chain_commit tests/unit/test_audit_chain_commit.c)
+    target_compile_definitions(test_audit_chain_commit PRIVATE AIRY_COMPLIANCE_IMPL)
+    target_include_directories(test_audit_chain_commit PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/audit
+        ${COMMON_INCLUDE_DIRS}
+    )
+    target_link_libraries(test_audit_chain_commit cupolas Threads::Threads)
+    add_test(NAME audit_chain_commit_tests COMMAND test_audit_chain_commit)
+
     # L1-B 接线：sanitizer 缓存单测
     add_executable(test_sanitizer_cache tests/unit/test_sanitizer_cache.c)
     target_compile_definitions(test_sanitizer_cache PRIVATE AIRY_COMPLIANCE_IMPL)

@@ -3,16 +3,18 @@
 
 /**
  * @file audit_chain.c
- * @brief 审计哈希链域：链尾状态、封链计算与完整性离线校验。
+ * @brief 审计哈希链域：链尾状态、封链提交与完整性离线校验。
  *
- * 写入路径只负责取号入队；链尾的读改写与摘要计算收敛在此，重启恢复
- * 与校验同为本文件唯一入口，链状态不会出现第二个写者。
+ * 生产路径只负责取号入队；链尾的读改写、摘要计算与写盘在锁内原子完成，
+ * 写成功才推进链尾。重启恢复与校验同为本文件唯一入口，链状态不会出现
+ * 第二个写者。
  */
 
 #include "audit_chain_internal.h"
 
 #include "atomic_compat.h"
 #include "platform.h"
+#include "security/cupolas_error.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -98,13 +100,19 @@ static void chain_hash(const audit_entry_t *entry, const char *prev_hash, char *
 #endif
 }
 
-void audit_chain_seal(audit_entry_t *entry)
+int audit_chain_commit(audit_rotator_t *rotator, audit_entry_t *entry)
 {
+    if (!rotator || !entry)
+        return cupolas_ERROR_INVALID_ARG;
+
     airy_mtx_lock(&g_hash_chain_lock);
     __builtin_memcpy(entry->prev_hash, g_last_hash, sizeof(entry->prev_hash));
     chain_hash(entry, g_last_hash, entry->curr_hash);
-    __builtin_memcpy(g_last_hash, entry->curr_hash, sizeof(g_last_hash));
+    int ret = audit_rotator_write(rotator, entry);
+    if (ret == cupolas_OK)
+        __builtin_memcpy(g_last_hash, entry->curr_hash, sizeof(g_last_hash));
     airy_mtx_unlock(&g_hash_chain_lock);
+    return ret;
 }
 
 /* Restore the hash-chain tail from existing audit logs: after a process

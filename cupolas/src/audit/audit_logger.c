@@ -58,7 +58,7 @@ static void *audit_writer_thread(void *arg)
                 batch[actual_count++] = next;
             }
             for (size_t i = 0; i < actual_count; i++) {
-                if (audit_rotator_write(logger->rotator, batch[i]) == cupolas_OK) {
+                if (audit_chain_commit(logger->rotator, batch[i]) == cupolas_OK) {
                     atomic_fetch_add_64(&logger->total_logged, 1, memory_order_seq_cst);
                 } else {
                     AIRY_LOG_ERROR("[CRITICAL] audit_writer_thread: audit write failed, entry_type=%d, "
@@ -76,7 +76,7 @@ static void *audit_writer_thread(void *arg)
     while (remaining > 0) {
         audit_entry_t *entry = NULL;
         if (audit_queue_try_pop(logger->queue, &entry) == cupolas_OK) {
-            if (audit_rotator_write(logger->rotator, entry) == cupolas_OK) {
+            if (audit_chain_commit(logger->rotator, entry) == cupolas_OK) {
                 atomic_fetch_add_64(&logger->total_logged, 1, memory_order_seq_cst);
             } else {
                 AIRY_LOG_ERROR("[CRITICAL] audit_writer_thread: audit write failed during shutdown, "
@@ -179,12 +179,11 @@ static void audit_oom_emit(audit_logger_t *logger, audit_event_type_t type, cons
     entry.action = (char *)action;
     entry.resource = (char *)resource;
     entry.detail = (char *)detail;
-    audit_chain_seal(&entry);
 
     AIRY_LOG_WARN("audit_logger_log: OOM emergency path, type=%d agent_id=%s action=%s",
                   (int)type, agent_id ? agent_id : "(null)", action ? action : "(null)");
 
-    if (audit_rotator_write(logger->rotator, &entry) != cupolas_OK)
+    if (audit_chain_commit(logger->rotator, &entry) != cupolas_OK)
         atomic_fetch_add_64(&logger->total_failed, 1, memory_order_seq_cst);
 }
 
@@ -201,8 +200,6 @@ int audit_logger_log(audit_logger_t *logger, audit_event_type_t type, const char
         audit_oom_emit(logger, type, agent_id, action, resource, detail, result);
         return cupolas_ERROR_NO_MEMORY;
     }
-
-    audit_chain_seal(entry);
 
     int ret = audit_queue_try_push(logger->queue, entry);
     if (ret != cupolas_OK) {
