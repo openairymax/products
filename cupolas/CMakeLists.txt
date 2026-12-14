@@ -257,6 +257,7 @@ set(CUPOLAS_HEADERS
     src/security/cupolas_runtime_protection_integrity.h
     src/security/cupolas_runtime_protection_internal.h
     src/security/cupolas_network_security.h
+    src/security/cupolas_network_security_types.h
     src/security/cupolas_network_security_internal.h
     src/security/cupolas_error.h
     src/guards/guard_core.h
