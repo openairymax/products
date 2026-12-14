@@ -20,7 +20,9 @@ Audit 模块提供安全审计日志记录与事件追踪能力，确保所有�
 ```
 audit/
 ├── audit.h                      # 审计系统公共接口
-├── audit_logger.c               # 审计日志器实现
+├── audit_logger.c               # 审计日志器实现（写入路径/生命周期）
+├── audit_chain.c                # 哈希链域（链尾状态/封链/离线校验）
+├── audit_chain_internal.h       # 哈希链域内部契约
 ├── audit_queue.h                # 线程安全生产者-消费者队列接口
 ├── audit_queue.c                # 队列实现
 ├── audit_rotator.h              # 日志轮转接口

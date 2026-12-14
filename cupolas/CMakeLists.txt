@@ -148,6 +148,7 @@ set(CUPOLAS_SOURCES
     src/permission/permission_rule.c
     src/permission/permission_cache.c
     src/audit/audit_logger.c
+    src/audit/audit_chain.c
     src/audit/audit_queue.c
     src/audit/audit_rotator.c
     src/audit/audit_overflow.c
@@ -222,6 +223,7 @@ set(CUPOLAS_HEADERS
     src/permission/permission_rule.h
     src/permission/permission_cache.h
     src/audit/audit.h
+    src/audit/audit_chain_internal.h
     src/audit/audit_queue.h
     src/audit/audit_rotator.h
     src/audit/audit_overflow.h
