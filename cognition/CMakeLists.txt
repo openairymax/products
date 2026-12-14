@@ -160,6 +160,7 @@ set(COGNITION_SOURCES
     src/planner/ml_planner.c
     src/planner/reactive.c
     src/planner/reflective.c
+    src/planner/reflective_dual_think.c
     src/planner/reflective_llm_plan.c
     # 子 agent 分发策略族（0.1.19 M5-4 §261，归格 src/dispatcher/）。
     # ml_based 与 weighted/priority/round_robin 同为 airy_dispatching_*

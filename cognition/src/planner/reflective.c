@@ -16,6 +16,10 @@
  * build_fallback_plan）已拆分至 reflective_llm_plan.c（超 800 行文件拆分），
  * 共享契约见 reflective_internal.h。
  *
+ * 双思考适配层（S2 内容生成 reflective_s2_generate、S1 质量校验
+ * reflective_s1_verify）已拆分至 reflective_dual_think.c（G24 文件长度），
+ * 本文件只保留五相管线与批判落盘。
+ *
  * 0.1.20 P1-4：四相评估批判（分数+理由）落盘 heapstore journal critiques
  * 域（COG_HAS_HEAPSTORE 门控，机制件缺席时静默保持内存态）。
  *
@@ -44,97 +48,6 @@
 #include "heapstore_journal.h"
 #include <time.h>
 #endif
-
-/* ============================================================================
- * Real S2 content generator — calls the LLM service
- * ============================================================================ */
-
-static airy_err_t real_s2_generate(const char *input, size_t in_len, char **output, size_t *out_len,
-                                   void *user_data)
-{
-    if (!input || !output || !out_len)
-        AIRY_RET_ERR(AIRY_EINVAL);
-
-    reflective_context_t *ctx = (reflective_context_t *)user_data;
-
-    if (ctx && ctx->llm && airy_llm_service_is_available(ctx->llm)) {
-        char *response = NULL;
-        airy_err_t err = airy_llm_service_call(ctx->llm, input, &response);
-        if (err == AIRY_SUCCESS && response) {
-            *output = response;
-            *out_len = strlen(response);
-            return AIRY_SUCCESS;
-        }
-        if (response)
-            AIRY_FREE(response);
-    }
-
-    size_t buf_size = in_len + 256;
-    char *buf = (char *)AIRY_MALLOC(buf_size);
-    if (!buf)
-        AIRY_RET_ERR(AIRY_ENOMEM);
-
-    int written = snprintf(buf, buf_size,
-                           "[Reflective Analysis of: %.*s]\n"
-                           "Task decomposition into actionable sub-components.\n"
-                           "Dependency identification between sub-tasks.\n"
-                           "Resource and constraint evaluation.\n"
-                           "Risk assessment and mitigation planning.\n",
-                           (int)(in_len > 80 ? 80 : in_len), input);
-
-    if (written <= 0 || (size_t)written >= buf_size) {
-        snprintf(buf, buf_size, "[Analysis for input %zu bytes]", in_len);
-        written = (int)strlen(buf);
-    }
-
-    *output = buf;
-    *out_len = (size_t)written;
-    return AIRY_SUCCESS;
-}
-
-/* ============================================================================
- * Real S1 verifier — calls the LLM for quality assessment
- * ============================================================================ */
-
-static int real_s1_verify(const char *content, size_t len, float confidence, void *user_data)
-{
-    if (!content || len == 0)
-        return 0;
-
-    reflective_context_t *ctx = (reflective_context_t *)user_data;
-
-    if (ctx && ctx->llm && airy_llm_service_is_available(ctx->llm)) {
-        char prompt[1024];
-        snprintf(prompt, sizeof(prompt),
-                 "Rate the quality of this analysis on a scale of 0.0 to 1.0.\n"
-                 "Reply with only a number.\n\n%s",
-                 len > 800 ? "(truncated)" : content);
-
-        char *response = NULL;
-        airy_err_t err = airy_llm_service_call(ctx->llm, prompt, &response);
-        if (err == AIRY_SUCCESS && response) {
-            float score = (float)atof(response);
-            AIRY_FREE(response);
-            if (score > 0.0f && score <= 1.0f) {
-                return (score >= 0.7f) ? 1 : 0;
-            }
-        }
-        if (response)
-            AIRY_FREE(response);
-    }
-
-    float quality = 0.65f;
-    if (len > 50 && strstr(content, "analysis"))
-        quality += 0.1f;
-    if (len > 100 && strstr(content, "decomposition"))
-        quality += 0.1f;
-    if (len > 150 && strstr(content, "dependency"))
-        quality += 0.05f;
-    if (confidence > 0.5f)
-        quality += 0.05f;
-
-    return (quality >= 0.7f) ? 1 : 0;
-}
 
 /* ============================================================================
  * P1-4 批判落盘：四相评估的分数与理由写入 heapstore journal critiques 域，
@@ -298,7 +211,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
 
     char *decomp_output = NULL;
     size_t decomp_out_len = 0;
-    real_s2_generate(decomp_input, (size_t)di_len, &decomp_output, &decomp_out_len, ctx);
+    reflective_s2_generate(decomp_input, (size_t)di_len, &decomp_output, &decomp_out_len, ctx);
 
     if (decomp_output && decomp_out_len > 0) {
         tc->ctx_append(ctx->chain, decomp_output, decomp_out_len);
@@ -315,7 +228,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
         AIRY_FREE(recent_ctx);
 
     if (eval_decomp.strategy == MC_CORRECT_AUTO || eval_decomp.strategy == MC_CORRECT_RERUN) {
-        mc->correct(ctx->meta, step_decomp, &eval_decomp, real_s2_generate, ctx);
+        mc->correct(ctx->meta, step_decomp, &eval_decomp, reflective_s2_generate, ctx);
     }
     jour_critique(goal_buf, step_decomp->step_id, &eval_decomp, "decomposition");
     if (eval_decomp.critique_text)
@@ -337,7 +250,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
 
     char *plan_output = NULL;
     size_t plan_out_len = 0;
-    real_s2_generate(plan_input, (size_t)pi_len, &plan_output, &plan_out_len, ctx);
+    reflective_s2_generate(plan_input, (size_t)pi_len, &plan_output, &plan_out_len, ctx);
 
     if (plan_output && plan_out_len > 0) {
         tc->ctx_append(ctx->chain, plan_output, plan_out_len);
@@ -352,7 +265,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
         AIRY_FREE(recent_ctx);
 
     if (eval_plan.strategy == MC_CORRECT_AUTO || eval_plan.strategy == MC_CORRECT_RERUN) {
-        mc->correct(ctx->meta, step_plan, &eval_plan, real_s2_generate, ctx);
+        mc->correct(ctx->meta, step_plan, &eval_plan, reflective_s2_generate, ctx);
     }
     jour_critique(goal_buf, step_plan->step_id, &eval_plan, "planning");
     if (eval_plan.critique_text)
@@ -377,12 +290,12 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
         }
         exec_out_len = 0;
 
-        real_s2_generate(plan_input, (size_t)pi_len, &exec_output, &exec_out_len, ctx);
+        reflective_s2_generate(plan_input, (size_t)pi_len, &exec_output, &exec_out_len, ctx);
 
         if (!exec_output || exec_out_len == 0)
             break;
 
-        verified = real_s1_verify(exec_output, exec_out_len, 0.7f, ctx);
+        verified = reflective_s1_verify(exec_output, exec_out_len, 0.7f, ctx);
 
         if (!verified && round < ctx->max_verify_rounds - 1) {
             char correction_prompt[1024];
@@ -394,7 +307,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
             AIRY_FREE(exec_output);
             exec_output = NULL;
 
-            real_s2_generate(correction_prompt, strlen(correction_prompt), &exec_output,
+            reflective_s2_generate(correction_prompt, strlen(correction_prompt), &exec_output,
                              &exec_out_len, ctx);
         }
     }
@@ -410,7 +323,7 @@ static airy_err_t reflective_plan(const airy_intent_t *intent, void *context,
     tc->step_monitor(step_exec, NULL, &mon_result);
     if (mon_result.anomaly != TC_ANOMALY_NONE && mon_result.is_critical) {
         tc_recovery_result_t rec_result;
-        tc->step_recover(ctx->chain, step_exec, &mon_result, real_s2_generate, ctx, &rec_result);
+        tc->step_recover(ctx->chain, step_exec, &mon_result, reflective_s2_generate, ctx, &rec_result);
         if (rec_result.recovery_log)
             AIRY_FREE(rec_result.recovery_log);
     }
