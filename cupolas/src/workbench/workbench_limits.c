@@ -19,7 +19,6 @@
 
 #include "workbench_limits_internal.h"
 
-#include "platform.h"
 #include "security/cupolas_error.h"
 #include "utils/cupolas_utils.h"
 
@@ -33,12 +32,9 @@
 #if AIRY_PLATFORM_WINDOWS
 #include <jobapi.h>
 #include <psapi.h>
-#include <windows.h>
 #else
 #include <sys/resource.h>
 #include <sys/time.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 limit_context_t *limits_create(size_t memory_limit_bytes, uint32_t cpu_time_limit_ms,
@@ -48,8 +44,6 @@ limit_context_t *limits_create(size_t memory_limit_bytes, uint32_t cpu_time_limi
     if (!ctx) {
         return NULL;
     }
-
-    __builtin_memset(ctx, 0, sizeof(limit_context_t));
 
     ctx->memory_limit = memory_limit_bytes;
     ctx->cpu_time_limit_ms = cpu_time_limit_ms;
@@ -315,9 +309,5 @@ const char *limits_status_string(limit_status_t status)
 
 bool limits_is_available(void)
 {
-#if AIRY_PLATFORM_WINDOWS
     return true;
-#else
-    return true;
-#endif
 }

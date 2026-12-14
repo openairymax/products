@@ -19,6 +19,14 @@
 #include <psapi.h>
 #else
 #include <sys/resource.h>
+
+static int apply_rlimit(int resource, uint64_t value, limit_mode_t mode)
+{
+    struct rlimit rl;
+    rl.rlim_cur = (rlim_t)value;
+    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? rl.rlim_cur : RLIM_INFINITY;
+    return setrlimit(resource, &rl) == 0 ? 0 : cupolas_ERROR_PERMISSION;
+}
 #endif
 
 int limits_set_memory(limit_context_t *ctx, size_t limit_bytes, limit_mode_t mode)
@@ -48,13 +56,7 @@ int limits_set_memory(limit_context_t *ctx, size_t limit_bytes, limit_mode_t mod
         }
     }
 #else
-    struct rlimit rl;
-    rl.rlim_cur = limit_bytes;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? limit_bytes : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_AS, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_AS, limit_bytes, mode);
 #endif
 
     return 0;
@@ -87,13 +89,7 @@ int limits_set_cpu_time(limit_context_t *ctx, uint32_t limit_ms, limit_mode_t mo
         }
     }
 #else
-    struct rlimit rl;
-    rl.rlim_cur = (rlim_t)limit_ms * 1000;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? rl.rlim_cur : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_CPU, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_CPU, (uint64_t)limit_ms * 1000, mode);
 #endif
 
     return 0;
@@ -110,12 +106,7 @@ int limits_set_cpu_weight(limit_context_t *ctx, uint32_t weight, limit_mode_t mo
 
     ctx->cpu_weight = weight;
     ctx->cpu_weight_mode = mode;
-
-#if AIRY_PLATFORM_WINDOWS
     return 0;
-#else
-    return 0;
-#endif
 }
 
 int limits_set_processes(limit_context_t *ctx, uint32_t limit, limit_mode_t mode)
@@ -145,13 +136,7 @@ int limits_set_processes(limit_context_t *ctx, uint32_t limit, limit_mode_t mode
         }
     }
 #else
-    struct rlimit rl;
-    rl.rlim_cur = limit;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? limit : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_NPROC, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_NPROC, limit, mode);
 #endif
 
     return 0;
@@ -168,13 +153,7 @@ int limits_set_threads(limit_context_t *ctx, uint32_t limit, limit_mode_t mode)
 #if AIRY_PLATFORM_WINDOWS
     return 0;
 #else
-    struct rlimit rl;
-    rl.rlim_cur = limit;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? limit : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_NPROC, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_NPROC, limit, mode);
 #endif
 
     return 0;
@@ -191,13 +170,7 @@ int limits_set_file_size(limit_context_t *ctx, size_t limit_bytes, limit_mode_t 
 #if AIRY_PLATFORM_WINDOWS
     return 0;
 #else
-    struct rlimit rl;
-    rl.rlim_cur = limit_bytes;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? limit_bytes : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_FSIZE, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_FSIZE, limit_bytes, mode);
 #endif
 
     return 0;
@@ -214,13 +187,7 @@ int limits_set_file_descriptors(limit_context_t *ctx, uint32_t limit, limit_mode
 #if AIRY_PLATFORM_WINDOWS
     return 0;
 #else
-    struct rlimit rl;
-    rl.rlim_cur = limit;
-    rl.rlim_max = (mode == LIMIT_MODE_HARD) ? limit : RLIM_INFINITY;
-
-    if (setrlimit(RLIMIT_NOFILE, &rl) != 0) {
-        return cupolas_ERROR_PERMISSION;
-    }
+    return apply_rlimit(RLIMIT_NOFILE, limit, mode);
 #endif
 
     return 0;
