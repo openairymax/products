@@ -200,6 +200,7 @@ if(AIRY_HAS_OPENSSL)
         src/security/cupolas_vault_rotation.c
         src/security/cupolas_vault_crypto.c
         src/security/cupolas_vault_io.c
+        src/security/cupolas_vault_import.c
         src/security/cupolas_entitlements.c
         src/security/cupolas_entitlements_parse.c
         src/security/cupolas_entitlements_crypto.c
