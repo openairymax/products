@@ -83,9 +83,15 @@ static void test_concurrent_chain(void)
         assert(workers[i].failed == 0);
     }
 
+    audit_logger_flush(logger);
     uint64_t total = 0;
     uint64_t failed = 0;
-    audit_logger_stats(logger, &total, &failed);
+    for (int i = 0; i < 5000; i++) {
+        audit_logger_stats(logger, &total, &failed);
+        if (total + failed >= (uint64_t)(k_threads * k_per_thread))
+            break;
+        airy_sleep_ms(1);
+    }
     assert(failed == 0);
     audit_logger_destroy(logger);
 
