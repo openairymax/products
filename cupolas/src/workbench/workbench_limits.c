@@ -15,8 +15,6 @@
 #include "security/cupolas_error.h"
 #include "utils/cupolas_utils.h"
 
-#include <string.h>
-
 limit_context_t *limits_create(size_t memory_limit_bytes, uint32_t cpu_time_limit_ms,
                                uint32_t processes_limit)
 {
@@ -69,7 +67,7 @@ int limits_get_stats(limit_context_t *ctx, resource_stats_t *stats)
     if (!ctx || !stats)
         return cupolas_ERROR_INVALID_ARG;
 
-    memset(stats, 0, sizeof(*stats));
+    __builtin_memset(stats, 0, sizeof(*stats));
     limits_plat_usage(ctx, stats);
 
     stats->memory_limit = ctx->memory_limit;

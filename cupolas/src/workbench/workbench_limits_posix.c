@@ -15,6 +15,7 @@
 #include "workbench_limits_internal.h"
 
 #include "security/cupolas_error.h"
+#include "utils/cupolas_utils.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -134,6 +135,15 @@ int limits_plat_stop(limit_context_t *ctx)
 
 #if defined(AIRY_PLATFORM_LINUX) && AIRY_PLATFORM_LINUX
 
+static const char *next_field(const char *p)
+{
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n')
+        p++;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return p;
+}
+
 static uint64_t lin_cpu_ns(pid_t pid)
 {
     char path[64];
@@ -148,10 +158,19 @@ static uint64_t lin_cpu_ns(pid_t pid)
     char *rp = strrchr(buf, ')');
     if (!rp)
         return 0;
-    unsigned long utime = 0;
-    unsigned long stime = 0;
-    if (sscanf(rp + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &utime,
-               &stime) != 2)
+    const char *p = rp + 1;
+    while (*p == ' ')
+        p++;
+    /* 跳过 state..cmajflt 共 11 个字段，定位 utime/stime。 */
+    for (int i = 0; i < 11 && *p; i++)
+        p = next_field(p);
+    char *end = NULL;
+    unsigned long utime = strtoul(p, &end, 10);
+    if (end == p)
+        return 0;
+    p = next_field(p);
+    unsigned long stime = strtoul(p, &end, 10);
+    if (end == p)
         return 0;
     long clk = sysconf(_SC_CLK_TCK);
     if (clk <= 0)
@@ -166,12 +185,23 @@ static size_t lin_mem_cur(pid_t pid)
     FILE *f = fopen(path, "r");
     if (!f)
         return 0;
-    unsigned long total = 0;
-    unsigned long resident = 0;
-    int n = fscanf(f, "%lu %lu", &total, &resident);
+    char line[128];
+    if (!fgets(line, sizeof(line), f)) {
+        fclose(f);
+        return 0;
+    }
     fclose(f);
+    char *end = NULL;
+    (void)strtoul(line, &end, 10);
+    if (end == line)
+        return 0;
+    const char *p = end;
+    while (*p == ' ')
+        p++;
+    char *end2 = NULL;
+    unsigned long resident = strtoul(p, &end2, 10);
     long ps = sysconf(_SC_PAGESIZE);
-    return (n == 2 && ps > 0) ? (size_t)resident * (size_t)ps : 0;
+    return (end2 != p && ps > 0) ? (size_t)resident * (size_t)ps : 0;
 }
 
 static size_t lin_mem_peak(pid_t pid)
@@ -184,11 +214,13 @@ static size_t lin_mem_peak(pid_t pid)
     char line[256];
     size_t peak = 0;
     while (fgets(line, sizeof(line), f)) {
-        unsigned long kb = 0;
-        if (sscanf(line, "VmHWM: %lu kB", &kb) == 1) {
+        if (strncmp(line, "VmHWM:", 6) != 0)
+            continue;
+        char *end = NULL;
+        unsigned long kb = strtoul(line + 6, &end, 10);
+        if (end != line + 6)
             peak = (size_t)kb * 1024u;
-            break;
-        }
+        break;
     }
     fclose(f);
     return peak;
@@ -216,9 +248,13 @@ static uint32_t lin_processes(pid_t pid)
         char *rp = strrchr(buf, ')');
         if (!rp)
             continue;
-        char state = 0;
-        int ppid = 0;
-        if (sscanf(rp + 1, " %c %d", &state, &ppid) == 2 && ppid == (int)pid)
+        const char *p = rp + 1;
+        while (*p == ' ')
+            p++;
+        p = next_field(p);
+        char *end = NULL;
+        long ppid = strtol(p, &end, 10);
+        if (end != p && ppid == (long)pid)
             count++;
     }
     closedir(dir);
@@ -260,7 +296,7 @@ static uint32_t mac_processes(pid_t pid)
     size_t len = 0;
     if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0 || len == 0)
         return 1;
-    struct kinfo_proc *procs = (struct kinfo_proc *)malloc(len);
+    struct kinfo_proc *procs = (struct kinfo_proc *)AIRY_MALLOC(len);
     if (!procs)
         return 1;
     uint32_t count = 1;
@@ -271,7 +307,7 @@ static uint32_t mac_processes(pid_t pid)
                 count++;
         }
     }
-    free(procs);
+    AIRY_FREE(procs);
     return count;
 }
 
