@@ -3,15 +3,19 @@
 
 /**
  * @file cupolas_vault_keyring.c
- * @brief O-11：OS keyring 凭据后端（secret-service 优先，文件 0600 明确降级）。
+ * @brief O-11：OS keyring 凭据后端的文件实现与后端选择/降级策略。
  *
- * 首选后端经 secret-tool CLI 访问 secret-service（无编译期 libsecret 依赖，
- * 以 fork/exec 传参、不经 shell，避免口令进入 shell 变量或被 shell 展开）。
- * secret-tool 不可用、或运行时调用失败时，显式降级到文件后端：目录 0700、
- * 文件 0600，并通过日志告知部署方当前后端，不做静默替换。
+ * 本文件负责两件事：
+ * - 文件后端本身：目录 0700、文件 0600（O_CREAT 即 0600，无先建后 chmod 的
+ *   窗口期），vault_id 归一为安全文件名以避免路径穿越；
+ * - 后端选择与显式降级：首选 secret-service（实现见
+ *   cupolas_vault_keyring_secret.c），secret-tool 不可用或运行时调用失败即
+ *   降级到文件后端，并通过日志告知部署方当前后端，不做静默替换。
  */
 
 #include "cupolas_vault_keyring.h"
+
+#include "cupolas_vault_keyring_internal.h"
 
 #include "airy_memory.h"
 #include "logging.h"
@@ -35,15 +39,11 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #define KR_MKDIR(p) mkdir((p), 0700)
 #define KR_UNLINK(p) unlink(p)
 #define KR_CLOSE(fd) close(fd)
 #endif
-
-#define KR_DIR_MAX 1024
-#define KR_SECRET_MAX 512
 
 static int g_keyring_backend = -1;
 
@@ -122,7 +122,7 @@ static int kr_file_path(const char *vault_id, char *out, size_t cap)
     return 0;
 }
 
-static int kr_write_all(int fd, const char *data, size_t len)
+int kr_write_all(int fd, const char *data, size_t len)
 {
     size_t off = 0;
     while (off < len) {
@@ -147,7 +147,7 @@ static int kr_write_all(int fd, const char *data, size_t len)
 }
 
 /* 文件后端写入：O_CREAT 即 0600，避免先建后 chmod 的窗口期。 */
-static int keyring_file_store(const char *vault_id, const char *secret)
+int keyring_file_store(const char *vault_id, const char *secret)
 {
     char path[KR_DIR_MAX + 128];
     int fd;
@@ -172,7 +172,7 @@ static int keyring_file_store(const char *vault_id, const char *secret)
     return 0;
 }
 
-static int keyring_file_load(const char *vault_id, char **out_secret)
+int keyring_file_load(const char *vault_id, char **out_secret)
 {
     char path[KR_DIR_MAX + 128];
     char buf[KR_SECRET_MAX];
@@ -228,7 +228,7 @@ static int keyring_file_load(const char *vault_id, char **out_secret)
     return 0;
 }
 
-static int keyring_file_delete(const char *vault_id)
+int keyring_file_delete(const char *vault_id)
 {
     char path[KR_DIR_MAX + 128];
 
@@ -238,181 +238,6 @@ static int keyring_file_delete(const char *vault_id)
         return -1;
     return 0;
 }
-
-#if !defined(_WIN32)
-
-/* 在 PATH 中探测 secret-tool 可执行文件（不派生进程、不经 shell）。 */
-static int secret_tool_available(void)
-{
-    const char *path = getenv("PATH");
-    char buf[KR_DIR_MAX];
-
-    if (!path || !path[0])
-        return 0;
-    const char *p = path;
-    while (*p) {
-        const char *sep = strchr(p, ':');
-        size_t dlen = sep ? (size_t)(sep - p) : strlen(p);
-        if (dlen > 0 && dlen + 16 < sizeof(buf)) {
-            snprintf(buf, sizeof(buf), "%.*s/secret-tool", (int)dlen, p);
-            if (access(buf, X_OK) == 0)
-                return 1;
-        }
-        if (!sep)
-            break;
-        p = sep + 1;
-    }
-    return 0;
-}
-
-/* exec secret-tool：参数数组直传，口令只经 stdin/stdout 管道。 */
-static int secret_tool_run(const char *const argv[], const char *input, char *out,
-                           size_t out_cap, size_t *out_len)
-{
-    int in_pipe[2] = {-1, -1};
-    int out_pipe[2] = {-1, -1};
-    pid_t pid;
-    int status = 0;
-
-    if (input && pipe(in_pipe) != 0)
-        return -1;
-    if (out && pipe(out_pipe) != 0) {
-        if (input) {
-            close(in_pipe[0]);
-            close(in_pipe[1]);
-        }
-        return -1;
-    }
-
-    pid = fork();
-    if (pid < 0) {
-        if (input) {
-            close(in_pipe[0]);
-            close(in_pipe[1]);
-        }
-        if (out) {
-            close(out_pipe[0]);
-            close(out_pipe[1]);
-        }
-        return -1;
-    }
-
-    if (pid == 0) {
-        if (input) {
-            dup2(in_pipe[0], STDIN_FILENO);
-            close(in_pipe[0]);
-            close(in_pipe[1]);
-        } else {
-            int devnull = open("/dev/null", O_RDONLY);
-            if (devnull >= 0) {
-                dup2(devnull, STDIN_FILENO);
-                close(devnull);
-            }
-        }
-        if (out) {
-            dup2(out_pipe[1], STDOUT_FILENO);
-            close(out_pipe[1]);
-            close(out_pipe[0]);
-        } else {
-            int devnull = open("/dev/null", O_WRONLY);
-            if (devnull >= 0) {
-                dup2(devnull, STDOUT_FILENO);
-                close(devnull);
-            }
-        }
-        execvp(argv[0], (char *const *)argv);
-        _exit(127);
-    }
-
-    if (input) {
-        close(in_pipe[0]);
-        if (kr_write_all(in_pipe[1], input, strlen(input)) != 0) {
-            close(in_pipe[1]);
-            if (out) {
-                close(out_pipe[0]);
-                close(out_pipe[1]);
-            }
-            return -1;
-        }
-        close(in_pipe[1]);
-    }
-    if (out) {
-        size_t total = 0;
-        close(out_pipe[1]);
-        while (total + 1 < out_cap) {
-            ssize_t n = read(out_pipe[0], out + total, out_cap - 1 - total);
-            if (n < 0) {
-                if (errno == EINTR)
-                    continue;
-                break;
-            }
-            if (n == 0)
-                break;
-            total += (size_t)n;
-        }
-        char drain[128];
-        while (read(out_pipe[0], drain, sizeof(drain)) > 0) {
-        }
-        close(out_pipe[0]);
-        out[total] = '\0';
-        if (out_len)
-            *out_len = total;
-    }
-
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-        return -1;
-    return 0;
-}
-
-static int secret_service_store(const char *vault_id, const char *secret)
-{
-    const char *argv[] = {"secret-tool", "store", "--label=Cupolas Vault",
-                          "service", "cupolas-vault", "vault", vault_id, NULL};
-    return secret_tool_run(argv, secret, NULL, 0, NULL);
-}
-
-static int secret_service_load(const char *vault_id, char **out_secret)
-{
-    const char *argv[] = {"secret-tool", "lookup", "service", "cupolas-vault",
-                          "vault", vault_id, NULL};
-    char buf[KR_SECRET_MAX];
-    size_t len = 0;
-
-    if (!out_secret)
-        return -1;
-    *out_secret = NULL;
-    if (secret_tool_run(argv, NULL, buf, sizeof(buf), &len) != 0 || len == 0)
-        return -1;
-    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
-        len--;
-    if (len == 0)
-        return -1;
-    char *s = (char *)AIRY_MALLOC(len + 1);
-    if (!s)
-        return -1;
-    __builtin_memcpy(s, buf, len);
-    s[len] = '\0';
-    *out_secret = s;
-    return 0;
-}
-
-static int secret_service_delete(const char *vault_id)
-{
-    const char *argv[] = {"secret-tool", "clear", "service", "cupolas-vault",
-                          "vault", vault_id, NULL};
-    return secret_tool_run(argv, NULL, NULL, 0, NULL);
-}
-
-#else /* _WIN32 */
-
-static int secret_tool_available(void)
-{
-    return 0;
-}
-
-#endif /* !_WIN32 */
 
 cupolas_keyring_backend_t cupolas_keyring_backend_select(void)
 {

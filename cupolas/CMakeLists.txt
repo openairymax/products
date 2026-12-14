@@ -185,6 +185,7 @@ if(AIRY_HAS_OPENSSL)
         src/security/cupolas_signature_label.c
         src/security/cupolas_vault.c
         src/security/cupolas_vault_keyring.c
+        src/security/cupolas_vault_keyring_secret.c
         src/security/cupolas_vault_credential.c
         src/security/cupolas_vault_access.c
         src/security/cupolas_vault_metadata.c
@@ -233,6 +234,7 @@ set(CUPOLAS_HEADERS
     src/security/cupolas_signature.h
     src/security/cupolas_vault.h
     src/security/cupolas_vault_keyring.h
+    src/security/cupolas_vault_keyring_internal.h
     src/security/cupolas_vault_internal.h
     src/security/cupolas_entitlements.h
     src/security/cupolas_entitlements_internal.h
