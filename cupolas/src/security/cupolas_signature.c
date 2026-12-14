@@ -16,7 +16,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #ifdef CUPOLAS_USE_OPENSSL
 #include <openssl/ec.h>
@@ -430,72 +429,4 @@ int cupolas_signature_sign_data(const uint8_t *data, size_t data_len, const char
         *sig_len = 0;
     return CUPOLAS_SIG_ALGO_UNSUPPORTED;
 #endif
-}
-
-const char *cupolas_signature_result_string(cupolas_sig_result_t result)
-{
-    switch (result) {
-    case CUPOLAS_SIG_OK:
-        return "Signature valid";
-    case CUPOLAS_SIG_INVALID:
-        return "Signature invalid";
-    case CUPOLAS_SIG_EXPIRED:
-        return "Signature expired";
-    case CUPOLAS_SIG_REVOKED:
-        return "Signature revoked";
-    case CUPOLAS_SIG_UNTRUSTED:
-        return "Untrusted signer";
-    case CUPOLAS_SIG_TAMPERED:
-        return "Code tampered";
-    case CUPOLAS_SIG_NO_SIGNATURE:
-        return "No signature found";
-    case CUPOLAS_SIG_CERT_INVALID:
-        return "Invalid certificate";
-    case CUPOLAS_SIG_CERT_EXPIRED:
-        return "Certificate expired";
-    case CUPOLAS_SIG_ALGO_UNSUPPORTED:
-        return "Unsupported algorithm";
-    default:
-        return "Unknown error";
-    }
-}
-
-const char *cupolas_signature_algo_string(cupolas_sig_algo_t algo)
-{
-    switch (algo) {
-    case CUPOLAS_SIG_ALGO_RSA_SHA256:
-        return "RSA-SHA256";
-    case CUPOLAS_SIG_ALGO_RSA_SHA384:
-        return "RSA-SHA384";
-    case CUPOLAS_SIG_ALGO_RSA_SHA512:
-        return "RSA-SHA512";
-    case CUPOLAS_SIG_ALGO_ECDSA_P256:
-        return "ECDSA-P256";
-    case CUPOLAS_SIG_ALGO_ECDSA_P384:
-        return "ECDSA-P384";
-    case CUPOLAS_SIG_ALGO_ED25519:
-        return "Ed25519";
-    default:
-        return "Unknown";
-    }
-}
-
-uint64_t cupolas_signature_get_timestamp(void)
-{
-    return (uint64_t)time(NULL);
-}
-
-int cupolas_signature_check_validity(uint64_t not_before, uint64_t not_after)
-{
-    uint64_t now = cupolas_signature_get_timestamp();
-
-    if (now < not_before) {
-        return CUPOLAS_SIG_CERT_INVALID;
-    }
-
-    if (now > not_after) {
-        return CUPOLAS_SIG_CERT_EXPIRED;
-    }
-
-    return CUPOLAS_SIG_OK;
 }

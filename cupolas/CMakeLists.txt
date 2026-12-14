@@ -181,6 +181,8 @@ if(AIRY_HAS_OPENSSL)
     list(APPEND CUPOLAS_SOURCES
         src/security/cupolas_signature.c
         src/security/cupolas_signature_file.c
+        # 结果码/算法名投影与有效期判定（与签名机制分界：形态 vs 机制）
+        src/security/cupolas_signature_label.c
         src/security/cupolas_vault.c
         src/security/cupolas_vault_keyring.c
         src/security/cupolas_vault_credential.c
