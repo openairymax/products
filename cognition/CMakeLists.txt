@@ -233,6 +233,7 @@ set(COGNITION_SOURCES
     # src/cognition/think/ext 迁入；零机制侧消费者的独立认知策略域。
     # MAC 协作运行时三源系 sched_d 硬依赖的机制，留机制核不迁）
     src/ext/cognitive_evolution.c
+    src/ext/cognitive_evolution_transfer.c
     src/payload_registry.c
 )
 set(COGNITION_HEADERS

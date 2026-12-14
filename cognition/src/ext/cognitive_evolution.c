@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
 #include "cognitive_evolution.h"
+#include "cognitive_evolution_internal.h"
 
 #include "airy_rt.h"
 #include "airy_memory.h"
@@ -12,35 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "error.h"
-
-struct cog_evolution_s {
-    cog_level_t current_level;
-    cog_experience_t *experiences;
-    size_t experience_count;
-    size_t experience_capacity;
-    cog_strategy_t *strategies;
-    size_t strategy_count;
-    size_t strategy_capacity;
-    cog_pattern_t *patterns;
-    size_t pattern_count;
-    size_t pattern_capacity;
-    cog_knowledge_t *knowledge;
-    size_t knowledge_count;
-    size_t knowledge_capacity;
-    cog_reward_fn reward_fn;
-    void *reward_user_data;
-    cog_level_change_fn level_change_fn;
-    void *level_change_user_data;
-    double total_fitness;
-    double level_thresholds[5];
-};
-
-static char *json_strdup(const char *src)
-{
-    if (!src)
-        return NULL;
-    return AIRY_STRDUP(src);
-}
 
 cog_evolution_t *cog_evolution_create(cog_level_t initial_level)
 {
@@ -204,9 +176,9 @@ int cog_evolution_record_experience(cog_evolution_t *evo, const cog_experience_t
 
     cog_experience_t *slot = &evo->experiences[evo->experience_count];
     __builtin_memcpy(slot, experience, sizeof(cog_experience_t));
-    slot->context_json = json_strdup(experience->context_json);
-    slot->action_json = json_strdup(experience->action_json);
-    slot->outcome_json = json_strdup(experience->outcome_json);
+    slot->context_json = cog_evo_json_dup(experience->context_json);
+    slot->action_json = cog_evo_json_dup(experience->action_json);
+    slot->outcome_json = cog_evo_json_dup(experience->outcome_json);
 
     if (evo->reward_fn) {
         slot->reward = evo->reward_fn(experience, evo->reward_user_data);
@@ -276,8 +248,8 @@ int cog_evolution_extract_patterns(cog_evolution_t *evo, size_t *pattern_count)
             __builtin_memset(p, 0, sizeof(cog_pattern_t));
             snprintf(p->id, sizeof(p->id), "pat_%zu", evo->pattern_count);
             snprintf(p->pattern_type, sizeof(p->pattern_type), "action_outcome");
-            p->trigger_json = json_strdup(exp->action_json);
-            p->response_json = json_strdup(exp->outcome_json);
+            p->trigger_json = cog_evo_json_dup(exp->action_json);
+            p->response_json = cog_evo_json_dup(exp->outcome_json);
             p->confidence = 1.0 / (double)(evo->experience_count > 0 ? evo->experience_count : 1);
             p->occurrence_count = 1;
             p->last_seen = exp->timestamp;
@@ -332,8 +304,8 @@ int cog_evolution_evolve_strategies(cog_evolution_t *evo, size_t *strategy_count
             snprintf(s->id, sizeof(s->id), "strat_%zu", evo->strategy_count);
             snprintf(s->name, sizeof(s->name), "evolved_%zu", evo->strategy_count);
             snprintf(s->domain, sizeof(s->domain), "general");
-            s->condition_json = json_strdup(pat->trigger_json);
-            s->action_json = json_strdup(pat->response_json);
+            s->condition_json = cog_evo_json_dup(pat->trigger_json);
+            s->action_json = cog_evo_json_dup(pat->response_json);
             s->fitness = pat->confidence;
             s->use_count = pat->occurrence_count;
             s->success_count = (uint64_t)(pat->occurrence_count * pat->confidence);
@@ -389,66 +361,6 @@ int cog_evolution_select_strategy(cog_evolution_t *evo, const char *domain,
     }
 
     *strategy = best;
-    return best ? 0 : 1;
-}
-
-int cog_evolution_transfer_knowledge(cog_evolution_t *evo, const char *source_domain,
-                                     const char *target_domain, cog_knowledge_t **knowledge)
-{
-    if (!evo || !source_domain || !target_domain || !knowledge)
-        AIRY_RET_ERR(AIRY_EINVAL);
-
-    double best_score = 0.0;
-    cog_knowledge_t *best = NULL;
-
-    for (size_t i = 0; i < evo->knowledge_count; i++) {
-        cog_knowledge_t *k = &evo->knowledge[i];
-        if (strcmp(k->source_domain, source_domain) == 0 &&
-            strcmp(k->target_domain, target_domain) == 0) {
-            if (k->transfer_score > best_score) {
-                best_score = k->transfer_score;
-                best = k;
-            }
-        }
-    }
-
-    if (!best) {
-        for (size_t i = 0; i < evo->strategy_count; i++) {
-            cog_strategy_t *s = &evo->strategies[i];
-            if (strcmp(s->domain, source_domain) == 0 && s->fitness > 0.5) {
-                if (evo->knowledge_count >= evo->knowledge_capacity) {
-                    size_t new_cap = evo->knowledge_capacity * 2;
-                    if (new_cap > COG_EVO_MAX_KNOWLEDGE)
-                        new_cap = COG_EVO_MAX_KNOWLEDGE;
-                    cog_knowledge_t *new_arr =
-                        (cog_knowledge_t *)AIRY_REALLOC(evo->knowledge,
-                                                        new_cap * sizeof(cog_knowledge_t));
-                    if (!new_arr)
-                        break;
-                    evo->knowledge = new_arr;
-                    evo->knowledge_capacity = new_cap;
-                }
-
-                cog_knowledge_t *k = &evo->knowledge[evo->knowledge_count];
-                __builtin_memset(k, 0, sizeof(cog_knowledge_t));
-                snprintf(k->id, sizeof(k->id), "kn_%zu", evo->knowledge_count);
-                AIRY_STRNCPY_TERM(k->source_domain, source_domain, sizeof(k->source_domain));
-                AIRY_STRNCPY_TERM(k->target_domain, target_domain, sizeof(k->target_domain));
-                k->knowledge_json = json_strdup(s->action_json);
-                k->adaptation_json = json_strdup(s->condition_json);
-                k->transfer_score = s->fitness * 0.7;
-                k->validated = false;
-                evo->knowledge_count++;
-
-                if (k->transfer_score > best_score) {
-                    best_score = k->transfer_score;
-                    best = k;
-                }
-            }
-        }
-    }
-
-    *knowledge = best;
     return best ? 0 : 1;
 }
 
