@@ -237,6 +237,10 @@ set(CUPOLAS_HEADERS
     src/security/cupolas_entitlements.h
     src/security/cupolas_entitlements_internal.h
     src/security/cupolas_runtime_protection.h
+    src/security/cupolas_runtime_protection_types.h
+    src/security/cupolas_runtime_protection_memory.h
+    src/security/cupolas_runtime_protection_check.h
+    src/security/cupolas_runtime_protection_integrity.h
     src/security/cupolas_runtime_protection_internal.h
     src/security/cupolas_network_security.h
     src/security/cupolas_network_security_internal.h
