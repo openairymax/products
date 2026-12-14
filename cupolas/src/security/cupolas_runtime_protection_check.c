@@ -3,9 +3,8 @@
 
 /**
  * @file cupolas_runtime_protection_check.c
- * @brief Enhanced Runtime Protection - policy check domain: CFI target
- *        registration / verification and seccomp syscall policy rules
- *        (functional domain after cupolas_runtime_protection.c split).
+ * @brief 运行时保护 - seccomp 域：系统调用策略规则、BPF 安装与策略自检
+ *        （CFI 域已按功能域拆到 cupolas_runtime_protection_cfi.c）。
  * @author SPHARX Ltd. - Airymax Team
 
  */
@@ -263,76 +262,6 @@ static int cupolas_syscall_nr_of(const char *name, unsigned int *nr)
     return -1;
 }
 #endif /* __linux__ */
-
-int cupolas_cfi_enable(const cupolas_cfi_config_t *manager)
-{
-    if (!manager)
-        return AIRY_EINVAL;
-
-    g_runtime_prot.cfi_target_count = 0;
-    g_runtime_prot.cfi_check_count = 0;
-    g_runtime_prot.cfi_violation_count = 0;
-
-    return 0;
-}
-
-int cupolas_cfi_register_target(void *source, void *target)
-{
-    if (!source || !target)
-        return AIRY_EINVAL;
-
-    airy_mtx_lock(&g_runtime_prot.lock);
-    if (g_runtime_prot.cfi_target_count >= CUPOLAS_MAX_CFI_TARGETS) {
-        airy_mtx_unlock(&g_runtime_prot.lock);
-        return AIRY_EINVAL;
-    }
-
-    cfi_target_t *entry = &g_runtime_prot.cfi_targets[g_runtime_prot.cfi_target_count];
-    entry->source = source;
-    entry->target = target;
-    entry->valid = 1;
-    g_runtime_prot.cfi_target_count++;
-    airy_mtx_unlock(&g_runtime_prot.lock);
-
-    return 0;
-}
-
-int cupolas_cfi_verify_transfer(void *source, void *target)
-{
-    if (!source || !target)
-        return 0;
-
-    airy_mtx_lock(&g_runtime_prot.lock);
-    g_runtime_prot.cfi_check_count++;
-    g_runtime_prot.stats.total_checks++;
-
-    for (size_t i = 0; i < g_runtime_prot.cfi_target_count; i++) {
-        cfi_target_t *entry = &g_runtime_prot.cfi_targets[i];
-        if (entry->source == source && entry->target == target && entry->valid) {
-            airy_mtx_unlock(&g_runtime_prot.lock);
-            return 1;
-        }
-    }
-
-    g_runtime_prot.cfi_violation_count++;
-    g_runtime_prot.stats.cfi_violations++;
-    airy_mtx_unlock(&g_runtime_prot.lock);
-
-    cupolas_record_violation(CUPOLAS_VIOLATION_CONTROL_FLOW, "Invalid control flow transfer", NULL);
-
-    return 0;
-}
-
-int cupolas_cfi_get_stats(uint64_t *checks, uint64_t *violations)
-{
-    if (!checks || !violations)
-        return AIRY_EINVAL;
-    airy_mtx_lock(&g_runtime_prot.lock);
-    *checks = g_runtime_prot.cfi_check_count;
-    *violations = g_runtime_prot.cfi_violation_count;
-    airy_mtx_unlock(&g_runtime_prot.lock);
-    return 0;
-}
 
 int cupolas_seccomp_enable(const cupolas_seccomp_config_t *manager)
 {
