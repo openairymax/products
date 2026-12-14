@@ -18,18 +18,19 @@ extern "C" {
 #endif
 
 /**
- * @brief Resource limit types
+ * @brief 资源限制类型与平台落地契约
  *
- * Design principles:
- * - Cross-platform support: Windows Job Objects / Linux cgroups / macOS Mach ports
- * - Runtime enforcement: Beyond configuration-level restrictions
- * - Progressive limits: Support for soft and hard limits
- * - Observability: Audit logging when limits are triggered
- *
- * Platform implementations:
- * - Linux: cgroups v2 (memory, cpu, pids)
- * - Windows: Job Objects with CPU/Memory limits
- * - macOS: Mach task with resource limits
+ * 平台实现（0.1.21 校准，与源码一致）：
+ * - POSIX（Linux/macOS/其它）：setrlimit 约束内存地址空间、CPU 秒、进程数、
+ *   文件大小与描述符；setpriority 将 CPU 权重（1..10000）映射为 nice。
+ *   线程数无跨 POSIX 内核上限，由 limits_check/limits_enforce 监控执行。
+ * - Windows：Job Object 约束内存、CPU 时间与活动进程数；CPU 权重映射为
+ *   进程优先级类；线程数、文件大小与描述符经 Win32 API 观测后由监控层
+ *   判定/执行，不宣称内核硬约束。
+ * - 模式语义：SOFT 仅登记配置，超限由 limits_check 回调；HARD 落 OS 硬上限
+ *   防止分配；ENFORCED 同样落 OS 上限，并由 limits_enforce 回调终止已绑定目标。
+ * - 绑定语义：POSIX attach 记录当前 pid 并同步已配置上限；Windows attach
+ *   创建 Job 并绑入当前进程。detach 只解绑/关闭句柄，不终止进程。
  */
 typedef enum limit_type {
     LIMIT_TYPE_MEMORY = 0, /**< Memory usage limit */
@@ -239,7 +240,7 @@ bool limits_check(limit_context_t *ctx, limit_type_t type, limit_status_t *statu
 /**
  * @brief Enforce limits (kill exceeding processes)
  * @param[in] ctx Limit context handle
- * @return Number of processes killed
+ * @return Number of processes killed (ENFORCED 超限且已绑定目标时 1，否则 0)
  * @note Thread-safe: Safe to call from multiple threads (but not concurrently with other
  * operations)
  * @reentrant No

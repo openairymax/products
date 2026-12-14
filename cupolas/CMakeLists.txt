@@ -178,6 +178,12 @@ set(CUPOLAS_SOURCES
     src/policy/dpolicy_baseline.c
     src/policy/dpolicy_canary.c
 )
+# 资源限制平台原生层：POSIX 与 Windows 按平台二选一编译
+if(WIN32)
+    list(APPEND CUPOLAS_SOURCES src/workbench/workbench_limits_win.c)
+else()
+    list(APPEND CUPOLAS_SOURCES src/workbench/workbench_limits_posix.c)
+endif()
 # OpenSSL-dependent sources
 if(AIRY_HAS_OPENSSL)
     list(APPEND CUPOLAS_SOURCES
@@ -576,6 +582,18 @@ if(BUILD_TESTS)
     )
     target_link_libraries(test_audit_chain_commit cupolas Threads::Threads)
     add_test(NAME audit_chain_commit_tests COMMAND test_audit_chain_commit)
+
+    # 资源限制：用量快照、模式判定、回调触发、绑定与 ENFORCED 终止路径
+    add_executable(test_workbench_limits tests/unit/test_workbench_limits.c)
+    target_compile_definitions(test_workbench_limits PRIVATE AIRY_COMPLIANCE_IMPL)
+    target_include_directories(test_workbench_limits PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/workbench
+        ${COMMON_INCLUDE_DIRS}
+    )
+    target_link_libraries(test_workbench_limits cupolas Threads::Threads)
+    add_test(NAME workbench_limits_tests COMMAND test_workbench_limits)
 
     # L1-B 接线：sanitizer 缓存单测
     add_executable(test_sanitizer_cache tests/unit/test_sanitizer_cache.c)
