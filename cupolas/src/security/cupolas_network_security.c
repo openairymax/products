@@ -20,6 +20,11 @@
 
 #include <ctype.h>
 
+#ifndef _WIN32
+#include <pthread.h>
+#include <signal.h>
+#endif
+
 cupolas_net_security_state_t g_net_security;
 
 /* 统计计数写入点。模块未初始化时互斥量尚未建立，跳过计数而不是对未初始化
@@ -303,6 +308,44 @@ int cupolas_tls_verify_cert_chain(const char *cert_chain, size_t chain_len,
     return 0;
 }
 
+#ifndef _WIN32
+
+/**
+ * @brief 握手期间暂屏蔽 SIGPIPE。
+ *
+ * SSL_connect 写 ClientHello 时若对端已关闭，write 会触发 SIGPIPE，默认处置
+ * 是终止整个进程——一次 TLS 探测不该把 gateway/cupolas 本体带走。
+ */
+static void net_sigpipe_block(sigset_t *saved)
+{
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &set, saved);
+}
+
+/**
+ * @brief 取走握手期间挂起的 SIGPIPE，并恢复调用方原掩码。
+ *
+ * 只取信号不改处置：屏蔽期间写入失败仍由 SSL_get_error 归为握手失败，
+ * 计数与返回值和"对端关闭"这一事实保持一致。
+ */
+static void net_sigpipe_restore(const sigset_t *saved)
+{
+    sigset_t pending;
+    sigemptyset(&pending);
+    if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE)) {
+        sigset_t set;
+        int sig = 0;
+        sigemptyset(&set);
+        sigaddset(&set, SIGPIPE);
+        sigwait(&set, &sig);
+    }
+    pthread_sigmask(SIG_SETMASK, saved, NULL);
+}
+
+#endif /* !_WIN32 */
+
 int cupolas_tls_check_connection(const char *hostname, uint16_t port, cupolas_cert_mode_t *result)
 {
     if (!hostname || !result)
@@ -374,7 +417,14 @@ int cupolas_tls_check_connection(const char *hostname, uint16_t port, cupolas_ce
 
     net_stat_bump(&g_net_security.stats.tls_handshakes);
 
+#ifndef _WIN32
+    sigset_t saved_mask;
+    net_sigpipe_block(&saved_mask);
+#endif
     int ssl_result = SSL_connect(ssl);
+#ifndef _WIN32
+    net_sigpipe_restore(&saved_mask);
+#endif
     if (ssl_result != 1) {
         net_stat_bump(&g_net_security.stats.tls_failures);
         int err = SSL_get_error(ssl, ssl_result);
