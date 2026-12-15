@@ -173,6 +173,10 @@ set(COGNITION_SOURCES
     src/dispatcher/ml_based.c
     # 协调策略族（双轨 / 仲裁 / 加权 / 适配），归格 src/coordinator/
     src/coordinator/coord_dual.c
+    # 双轨协调器域分层（0.1.21 G24，自 coord_dual.c 拆出，零逻辑改动）：
+    # 计分/统计原语与执行回调
+    src/coordinator/coord_dual_score.c
+    src/coordinator/coord_dual_exec.c
     src/coordinator/coord_majority.c
     src/coordinator/coord_weighted.c
     src/coordinator/coord_arbiter.c
