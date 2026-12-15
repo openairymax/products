@@ -206,6 +206,9 @@ set(COGNITION_SOURCES
     src/grad/grad_json.c
     # GRAD C2 裁决契约解析（§5.2b.4 输出强校验）
     src/grad/grad_verdict.c
+    # GRAD C13 失败路径仲裁契约（§5.2b.11），自 grad_verdict.c 拆出以守
+    # 单文件行数上限
+    src/grad/grad_arb_fail.c
     # MC/TC 认知基座策略载荷（0.1.19 M5-4 §268，自 atoms/coreloopthree
     # src/cognition/think/foundation 迁入；机制核仅留 tc.h/mc.h 契约 +
     # ops 注入表，daemon 侧经 payload_registry 注表）

@@ -737,7 +737,16 @@ void grad_verdict_free(grad_verdict_t *v);
  */
 airy_err_t grad_verdict_to_json(const grad_verdict_t *v, char **out_json);
 
-/* grad_verdict.c — C13 失败路径仲裁契约（§5.2b.11） */
+#ifdef AIRY_HAS_CJSON
+/* grad_verdict.c / grad_arb_fail.c 共享的裁决契约解析原语（内部） */
+int vd_code_ok(const char *code);
+int vd_kind(const cJSON *root, grad_vd_kind_t *out);
+int vd_copy(char *dst, size_t cap, const cJSON *item);
+airy_err_t vd_scope_arr(const cJSON *root, const airy_task_plan_t *plan, char ***out_scope,
+                        size_t *out_count);
+#endif
+
+/* grad_arb_fail.c — C13 失败路径仲裁契约（§5.2b.11） */
 
 /** @brief C 失败后 B 的定向裁决（OWNER 语义同 grad_verdict_t）。 */
 typedef struct grad_arb_fail {
