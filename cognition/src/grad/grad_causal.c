@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: 2025-2026 SPHARX Ltd.
+// SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
+
+/**
+ * @file grad_causal.c
+ * @brief GRAD 验证器判据域——E-01 因果充分性与 E-03 资源守恒。
+ *
+ * 因果遍历遵循拓扑序且在节点自身产出并入结果集之前校验输入（自引用
+ * 不可自证）；元数据覆盖计数在此累积供 E-05 判定。资源守恒在差分模式
+ * 只累计闭包内节点，闭包外节点视为已证定理。共享接口见 grad_verify_int.h。
+ */
+
+#include "grad_verify_int.h"
+#include "airy_memory.h"
+#include "string_compat.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int grad_strarr_contains(const char **arr, size_t count, const char *target)
+{
+    if (!arr || !target)
+        return 0;
+    for (size_t i = 0; i < count; i++) {
+        if (arr[i] && strcmp(arr[i], target) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/**
+ * @brief Merge a node's outputs into the produced signature set (dedup).
+ * @return 0 success; -2 ENOMEM (set left intact for cleanup)
+ */
+static int grad_merge_outputs(const airy_task_node_t *node, char ***produced, size_t *count,
+                              size_t *cap)
+{
+    for (size_t o = 0; o < node->task_node_outputs_count; o++) {
+        const char *sig = node->task_node_outputs[o];
+        if (!sig)
+            continue;
+        if (grad_strarr_contains((const char **)*produced, *count, sig))
+            continue;
+        if (*count >= *cap) {
+            size_t new_cap = *cap * 2;
+            char **new_arr = (char **)AIRY_REALLOC(*produced, new_cap * sizeof(char *));
+            if (!new_arr)
+                return -2;
+            *produced = new_arr;
+            *cap = new_cap;
+        }
+        (*produced)[*count] = AIRY_STRDUP(sig);
+        if (!(*produced)[*count])
+            return -2;
+        (*count)++;
+    }
+    return 0;
+}
+
+/**
+ * @brief Transitive depends-closure reachability (BFS, excludes self).
+ * @return 1 reachable; 0 not; -2 ENOMEM
+ */
+static int grad_dep_reachable(const airy_task_plan_t *plan, size_t from_idx, int target_idx)
+{
+    size_t n = plan->task_plan_node_count;
+    int *visited = (int *)AIRY_CALLOC(n, sizeof(int));
+    size_t *queue = (size_t *)AIRY_MALLOC(n * sizeof(size_t));
+    if (!visited || !queue) {
+        if (visited)
+            AIRY_FREE(visited);
+        if (queue)
+            AIRY_FREE(queue);
+        return -2;
+    }
+    size_t head = 0, tail = 0;
+    visited[from_idx] = 1;
+    queue[tail++] = from_idx;
+    int found = 0;
+    while (head < tail && !found) {
+        airy_task_node_t *node = plan->task_plan_nodes[queue[head++]];
+        if (!node)
+            continue;
+        for (size_t d = 0; d < node->task_node_depends_count; d++) {
+            int pi = grad_find_node_index(plan, node->task_node_depends_on[d]);
+            if (pi < 0 || visited[pi])
+                continue;
+            if (pi == target_idx) {
+                found = 1;
+                break;
+            }
+            visited[pi] = 1;
+            queue[tail++] = (size_t)pi;
+        }
+    }
+    AIRY_FREE(visited);
+    AIRY_FREE(queue);
+    return found;
+}
+
+/**
+ * @brief Find the node whose id equals input[0..pid_len) (producer prefix).
+ * @return node index; -1 not found
+ */
+static int grad_find_producer_index(const airy_task_plan_t *plan, const char *input,
+                                    size_t pid_len)
+{
+    for (size_t i = 0; i < plan->task_plan_node_count; i++) {
+        airy_task_node_t *node = plan->task_plan_nodes[i];
+        if (!node || !node->task_node_id)
+            continue;
+        if (strncmp(node->task_node_id, input, pid_len) == 0 &&
+            node->task_node_id[pid_len] == '\0')
+            return (int)i;
+    }
+    return -1;
+}
+
+/**
+ * @brief E-01 single-input judgment (three forms).
+ *
+ *   - "lit:" prefix: literal value, exempt (always satisfied)
+ *   - "{pid}.{name}": producer must be in the current node's transitive
+ *     depends closure (a node cannot consume its own artifact — the
+ *     declared-dependency graph and the dataflow graph must agree) and
+ *     its outputs must contain the exact artifact name
+ *   - bare signature: exact match in the produced set
+ *
+ * @return 1 satisfied; 0 causal break; -2 ENOMEM
+ */
+static int grad_input_satisfied(const airy_task_plan_t *plan, size_t node_idx, const char *input,
+                                const char **produced, size_t produced_count)
+{
+    if (strncmp(input, "lit:", 4) == 0)
+        return 1;
+    const char *dot = strchr(input, '.');
+    if (dot && dot != input) {
+        size_t pid_len = (size_t)(dot - input);
+        int prod_idx = grad_find_producer_index(plan, input, pid_len);
+        if (prod_idx < 0)
+            return 0;
+        int reach = grad_dep_reachable(plan, node_idx, prod_idx);
+        if (reach <= 0)
+            return (reach == 0) ? 0 : -2;
+        airy_task_node_t *producer = plan->task_plan_nodes[prod_idx];
+        const char *name = dot + 1;
+        for (size_t o = 0; o < producer->task_node_outputs_count; o++) {
+            if (producer->task_node_outputs[o] &&
+                strcmp(producer->task_node_outputs[o], name) == 0)
+                return 1;
+        }
+        return 0;
+    }
+    return grad_strarr_contains(produced, produced_count, input);
+}
+
+/**
+ * @brief E-01 causal sufficiency check (0.1.20 C5 rewrite).
+ *
+ * Walks the topological order. Each participating node is checked
+ * BEFORE its own outputs join the produced set — a self-referential
+ * plan can no longer satisfy its inputs from itself. Out-of-closure
+ * nodes are not checked (differential entropy reduction) but still
+ * donate their outputs (supplier semantics). Empty-input nodes count
+ * as trivially checked (metadata completeness is E-05's domain).
+ * All participating nodes are visited even after a break (the first
+ * break fills the report detail); causal_checked therefore equals the
+ * participating-set size and E-05 is driven solely by metadata_ok.
+ *
+ * @param plan [in] Task plan
+ * @param topo [in] Topological-order node index array
+ * @param topo_count [in] Topological-order length
+ * @param closure [in] Differential closure (NULL = full verification)
+ * @param closure_count [in] Closure size
+ * @param report [out] Report (fills errors bit, causal_checked, metadata_ok)
+ * @return 0 pass; -1 causal break (report filled); -2 ENOMEM
+ */
+int grad_check_causal(const airy_task_plan_t *plan, const int *topo, size_t topo_count,
+                      const int *closure, size_t closure_count, airy_grad_report_t *report)
+{
+    size_t prod_cap = 32;
+    char **produced = (char **)AIRY_CALLOC(prod_cap, sizeof(char *));
+    if (!produced)
+        return -2;
+    size_t produced_count = 0;
+    int result = 0;
+
+    for (size_t t = 0; t < topo_count; t++) {
+        airy_task_node_t *node = plan->task_plan_nodes[topo[t]];
+        if (!node)
+            continue;
+
+        if (closure && closure_count > 0 && !grad_in_closure(closure, closure_count, topo[t])) {
+            /* 闭包外供体：不检查，但 outputs 并入 produced（供体语义） */
+            if (grad_merge_outputs(node, &produced, &produced_count, &prod_cap) == -2) {
+                result = -2;
+                break;
+            }
+            report->skipped_nodes++;
+            continue;
+        }
+
+        report->causal_checked++;
+        for (size_t i = 0; i < node->task_node_inputs_count; i++) {
+            const char *input_sig = node->task_node_inputs[i];
+            if (!input_sig)
+                continue;
+            int sat = grad_input_satisfied(plan, topo[t], input_sig,
+                                           (const char **)produced, produced_count);
+            if (sat == -2) {
+                result = -2;
+                break;
+            }
+            if (sat == 0) {
+                if (!(report->errors & AIRY_GRAD_ERR_BIT(AIRY_GRAD_E01_CAUSAL_BREAK))) {
+                    snprintf(report->affected_node, sizeof(report->affected_node), "%s",
+                             node->task_node_id ? node->task_node_id : "?");
+                    snprintf(report->missing_artifact, sizeof(report->missing_artifact), "%s",
+                             input_sig);
+                    report->errors |= AIRY_GRAD_ERR_BIT(AIRY_GRAD_E01_CAUSAL_BREAK);
+                }
+                result = -1;
+                break;
+            }
+        }
+        if (result == -2)
+            break;
+
+        /* metadata_ok（E-05 覆盖统计，参与集内）：产出非空 ∧ 有成本信息
+         * ∧ 输入完备（无依赖免输入；有依赖必须声明 inputs，堵
+         * "依赖声明/数据流两张皮"）。 */
+        if (node->task_node_outputs_count > 0 &&
+            (node->task_node_cost_time_ms > 0 || node->task_node_cost_mem_mb > 0) &&
+            (node->task_node_depends_count == 0 || node->task_node_inputs_count > 0))
+            report->metadata_ok++;
+
+        if (grad_merge_outputs(node, &produced, &produced_count, &prod_cap) == -2) {
+            result = -2;
+            break;
+        }
+    }
+
+    for (size_t k = 0; k < produced_count; k++)
+        AIRY_FREE(produced[k]);
+    AIRY_FREE(produced);
+    report->checked_nodes = report->causal_checked; /* 兼容别名 */
+    return result;
+}
+
+/**
+ * @brief E-03 resource conservation check: Σ cost(v_i) ≤ R_total.
+ *
+ * Sums only nodes with cost > 0 (cost=0 is treated as unknown; excluded
+ * from the sum, counted separately as cost_checked/unknown). The E-01
+ * counter checked_nodes is no longer polluted (0.1.20 C5).
+ *
+ * @param plan [in] Task plan
+ * @param budget [in] Resource budget
+ * @param report [out] Report (fills errors bit, cost_checked, cost sums)
+ * @return 0 pass/skip; -1 over budget (report filled)
+ */
+int grad_check_resource(const airy_task_plan_t *plan, const airy_grad_budget_t *budget,
+                        const int *closure, size_t closure_count, airy_grad_report_t *report)
+{
+    if (!budget || (budget->time_ms <= 0 && budget->mem_mb <= 0))
+        return 0;
+
+    int64_t sum_ms = 0, sum_mb = 0;
+    uint32_t costed_nodes = 0, unknown_nodes = 0;
+
+    for (size_t i = 0; i < plan->task_plan_node_count; i++) {
+        /* F9（0.1.20 C6）：差分模式下 E-03 只累计闭包内节点的资源——
+         * 闭包外节点视为已证定理（§2.5 微分熵减），其成本已在上轮
+         * 预算判定中结清，重复累计会令小修补被全图旧账误判超限。 */
+        if (closure && !grad_in_closure(closure, closure_count, (int)i))
+            continue;
+        airy_task_node_t *node = plan->task_plan_nodes[i];
+        if (!node)
+            continue;
+        int has_cost = (node->task_node_cost_time_ms > 0) || (node->task_node_cost_mem_mb > 0);
+        if (!has_cost) {
+            unknown_nodes++;
+            continue;
+        }
+        if (node->task_node_cost_time_ms > 0)
+            sum_ms += node->task_node_cost_time_ms;
+        if (node->task_node_cost_mem_mb > 0)
+            sum_mb += node->task_node_cost_mem_mb;
+        costed_nodes++;
+    }
+
+    report->cost_sum_ms = sum_ms;
+    report->cost_sum_mb = sum_mb;
+    report->cost_checked = costed_nodes;
+    report->skipped_nodes += unknown_nodes;
+
+    if ((budget->time_ms > 0 && sum_ms > budget->time_ms) ||
+        (budget->mem_mb > 0 && sum_mb > budget->mem_mb)) {
+        snprintf(report->affected_node, sizeof(report->affected_node), "aggregate");
+        report->errors |= AIRY_GRAD_ERR_BIT(AIRY_GRAD_E03_RESOURCE_OVER);
+        return -1;
+    }
+    return 0;
+}

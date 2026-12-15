@@ -194,6 +194,11 @@ set(COGNITION_SOURCES
     src/grad/grad_coord_arb.c
     src/grad/grad_coord_exec.c
     src/grad/grad_report.c
+    # GRAD 验证器域分层（0.1.21 G24，自 grad_verifier.c 拆出，零逻辑改动）：
+    # DAG 拓扑/闭包、E-01/E-03 判据与 E-04 护栏复核
+    src/grad/grad_dag.c
+    src/grad/grad_causal.c
+    src/grad/grad_guard.c
     src/grad/grad_llm_ws.c
     src/grad/grad_llm_call.c
     src/grad/grad_llm_s2_plan.c
