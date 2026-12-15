@@ -188,6 +188,12 @@ set(COGNITION_SOURCES
     # src/cognition/grad 迁入；机制核仅留 grad.h 契约 + 机制面分发）
     src/grad/grad_verifier.c
     src/grad/grad_coordinator.c
+    # GRAD 协调器域分层（0.1.21 G24，自 grad_coordinator.c 拆出，零逻辑改动）：
+    # 历史环/计划等价、失败仲裁、执行环与报告组装
+    src/grad/grad_coord_hist.c
+    src/grad/grad_coord_arb.c
+    src/grad/grad_coord_exec.c
+    src/grad/grad_report.c
     src/grad/grad_llm_ws.c
     src/grad/grad_llm_call.c
     src/grad/grad_llm_s2_plan.c
