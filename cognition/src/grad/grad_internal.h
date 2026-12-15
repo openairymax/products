@@ -578,6 +578,9 @@ airy_err_t grad_parse_plan_json_ex_tools(const char *json, const char *plan_id,
                                          const char *const *tools, size_t ntools,
                                          airy_task_plan_t **out_plan, grad_detail_t *detail);
 
+/* grad_llm_s2_parse.c — 计划 JSON 解析与保守降级计划域 */
+airy_err_t grad_fallback_plan(airy_task_plan_t **out_plan);
+
 /* plan_metadata.c — 缺省元数据推导（0.1.20 C4）：只补缺省不覆盖显式值 */
 size_t grad_plan_metadata_fill(airy_task_plan_t *plan);
 

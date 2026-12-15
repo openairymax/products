@@ -191,6 +191,7 @@ set(COGNITION_SOURCES
     src/grad/grad_llm_ws.c
     src/grad/grad_llm_call.c
     src/grad/grad_llm_s2_plan.c
+    src/grad/grad_llm_s2_parse.c
     src/grad/grad_llm_s1_arbiter.c
     src/grad/grad_arb_prompt.c
     src/grad/grad_run.c
