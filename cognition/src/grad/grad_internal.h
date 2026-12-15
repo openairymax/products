@@ -817,7 +817,13 @@ airy_err_t grad_hist_to_json(const grad_round_hist_t *hist, size_t count, char *
 /** @brief C 报告 JSON（在机制契约字段基础上派生 errors[] 字符串数组）。 */
 airy_err_t grad_c_report_json(const airy_grad_report_t *report, char **out_json);
 
-/* grad_llm_s1_arbiter.c — 模型 B 仲裁域（prompt 六级装配，见 .c 头注释） */
+/* grad_arb_prompt.c — 模型 B 仲裁 prompt 装配域（六级装配 + 失败轮） */
+char *grad_arb_prompt(const airy_gccp_goal_t *goal, const airy_grad_report_t *report,
+                      const airy_task_plan_t *plan, const grad_llm_ctx_t *ctx,
+                      int *over_budget, size_t *out_omitted);
+char *grad_arb_fail(const grad_arb_fail_in_t *in, int with_ext);
+
+/* grad_llm_s1_arbiter.c — 模型 B 仲裁域（LLM 调用与裁决解析） */
 
 /** @brief 失败路径 B 仲裁（三条消偏规则）。 */
 airy_err_t grad_llm_s1_failure(const grad_arb_fail_in_t *in, char **out_verdict,

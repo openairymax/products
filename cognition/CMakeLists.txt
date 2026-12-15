@@ -192,6 +192,7 @@ set(COGNITION_SOURCES
     src/grad/grad_llm_call.c
     src/grad/grad_llm_s2_plan.c
     src/grad/grad_llm_s1_arbiter.c
+    src/grad/grad_arb_prompt.c
     src/grad/grad_run.c
     # GRAD C12 上下文预算域（0.1.20 §5.2b.9，n_ctx_slot 派生 + 并发闸）
     src/grad/grad_ctx_budget.c
