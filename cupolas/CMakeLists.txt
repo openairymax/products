@@ -162,6 +162,9 @@ set(CUPOLAS_SOURCES
     src/workbench/workbench_limits_config.c
     src/security/cupolas_error.c
     src/guards/guard_core.c
+    # 0.1.21 G24：求值域与单守卫实例域自 guard_core.c 拆出（管理器布局契约不变）
+    src/guards/guard_check.c
+    src/guards/guard_entry.c
     src/guards/guard_integration.c
     # safety_guard 按功能域拆分：生命周期/规则匹配与策略执行/策略管理/配额/审核/回调与紧急停止
     src/guards/safety_guard.c
