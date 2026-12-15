@@ -117,7 +117,7 @@ if(NOT AIRY_COREKERN_INCLUDE_DIR)
 endif()
 
 # cJSON 检测：embedded 复用根检测 CACHE（coreloopthree 提升的 AIRY_CJSON_*）；
-# standalone 自行 pkg 探测。仅 calibrator.c 消费，且带无 cJSON 手写扫描真实
+# standalone 自行 pkg 探测。仅 calibrator_rpc.c/profile_store.c 消费，且带无 cJSON 手写扫描真实
 # 回退——未检出时编译降级路径，非桩实现。
 if(PkgConfig_FOUND AND NOT AIRY_CJSON_FOUND)
     pkg_check_modules(CJSON QUIET libcjson)
@@ -139,6 +139,8 @@ set(LANGUAGE_POLICY_SOURCES
     src/system_prompt.c
     src/output_post_processor.c
     src/calibrator.c
+    src/calibrator_rpc.c
+    src/profile_store.c
 )
 set(LANGUAGE_POLICY_HEADERS
     include/language_policy.h

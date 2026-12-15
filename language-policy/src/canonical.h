@@ -110,6 +110,27 @@ double cal_ratio_pooled(double sum_zh, double sum_en);
  * 返回 0（样本不足，禁止以 0.5 冒充），否则 1 - 2*dev 并封顶 [0.5,1.0]。 */
 double cal_confidence(uint32_t samples, double dev);
 
+/* 校准 RPC 测量域（calibrator_rpc.c 实现，calibrator.c 消费）。 */
+typedef struct {
+    int64_t sum_zh;
+    int64_t sum_en;
+    uint32_t pairs;
+    double dev;
+} cal_meas_t;
+
+typedef struct {
+    char *name;
+    char *provider;
+} cal_model_t;
+
+airy_lang_t infer_native_lang(const char *family, const char *provider,
+                              double ratio);
+void family_from_model(const char *model, const char *provider,
+                       char *out, size_t out_sz);
+int cal_measure(const char *socket, const char *model, cal_meas_t *m);
+void cal_models_free(cal_model_t *ms, size_t n);
+int rpc_list_models(const char *socket, cal_model_t **out_models, size_t *out_count);
+
 /* 校准后台 worker（calibrator.c 实现，B6-2）：post 投递校准回合（懒启动
  * 线程）；stop 置停机并 join。回合上界 = list_models + 每模型 ≤4 次
  * count_tokens RPC（单次 AIRY_LANG_RPC_TIMEOUT_MS），模型间响应停机。 */
