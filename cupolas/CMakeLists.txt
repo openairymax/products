@@ -211,6 +211,7 @@ if(AIRY_HAS_OPENSSL)
         src/security/cupolas_runtime_protection_integrity.c
         # cupolas_network_security 按功能域拆分：生命周期+TLS/防火墙规则/包过滤/连接监控/检测引擎/DNS/工具
         src/security/cupolas_network_security.c
+        src/security/cupolas_network_security_probe.c
         src/security/cupolas_network_security_firewall.c
         src/security/cupolas_network_security_filter.c
         src/security/cupolas_network_security_conn.c

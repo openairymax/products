@@ -81,4 +81,6 @@ void cupolas_free_filter_rule(cupolas_net_filter_rule_t *rule);
 
 void cupolas_free_connection_info(cupolas_connection_info_t *info);
 
+void net_stat_bump(uint64_t *slot);
+
 #endif /* AIRY_CUPOLAS_NETWORK_SECURITY_INTERNAL_H */
