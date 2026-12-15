@@ -5,8 +5,9 @@
  * @file dpolicy_internal.h
  * @brief Dynamic Policy Engine 内部共享契约（仅 src/policy 内可见）。
  *
- * 拆分布局：核心评估与 CRUD（dynamic_policy_engine.c）/
- * 版本管理（dpolicy_version.c）/ JSON 导入导出（dpolicy_json.c）。
+ * 拆分布局：生命周期与 CRUD（dynamic_policy_engine.c）/ 规则评估域
+ * （dpolicy_eval.c）/ 版本管理（dpolicy_version.c）/ JSON 导入导出
+ * （dpolicy_json.c）。
  * epoch 单调递增为引擎 SSoT（commit/rollback +1），PEP 缓存以其为失效键。
  */
 
@@ -56,6 +57,9 @@ struct dpolicy_engine_s {
 
 void dpol_rule_free(dpolicy_rule_t *r);
 void dpol_rule_copy(dpolicy_rule_t *dst, const dpolicy_rule_t *src);
+
+/* glob 匹配（* 任意序列），规则评估与冲突重叠判定共用 */
+int dpol_pat_match(const char *pat, const char *text);
 
 void dpol_version_free(dpolicy_version_t *v);
 /* 深拷贝当前规则集到版本快照，失败返回 -1 */

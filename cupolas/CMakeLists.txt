@@ -173,6 +173,7 @@ set(CUPOLAS_SOURCES
     # 按功能域拆分：核心评估与 CRUD / 版本管理 / JSON 导入导出与两段式生效 /
     # canary 灰度会话机制（W6 挂载点）
     src/policy/dynamic_policy_engine.c
+    src/policy/dpolicy_eval.c
     src/policy/dpolicy_version.c
     src/policy/dpolicy_json.c
     src/policy/dpolicy_baseline.c
