@@ -154,6 +154,7 @@ set(CUPOLAS_SOURCES
     src/audit/audit_overflow.c
     src/audit/audit_overflow_io.c
     src/sanitizer/sanitizer_core.c
+    src/sanitizer/sanitizer_escape.c
     src/sanitizer/sanitizer_rules.c
     src/sanitizer/sanitizer_cache.c
     src/workbench/workbench.c
@@ -240,6 +241,7 @@ set(CUPOLAS_HEADERS
     src/audit/audit_overflow.h
     src/audit/audit_overflow_internal.h
     src/sanitizer/sanitizer.h
+    src/sanitizer/sanitizer_internal.h
     src/sanitizer/sanitizer_rules.h
     src/sanitizer/sanitizer_cache.h
     src/workbench/workbench.h
