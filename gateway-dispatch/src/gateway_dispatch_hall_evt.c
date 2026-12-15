@@ -21,6 +21,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define GATEWAY_DISPATCH_HALL_STATE_REL "agentrt/state/work_hall_state.json"
+
 void hall_state_path(char *buf, size_t cap)
 {
     /* 收敛到 data/agentrt/state（AIRY_HOME 路径体系），与写入方
@@ -62,19 +64,6 @@ char *hall_respond(const cJSON *id, cJSON *result)
 }
 
 /* ── growable event array ─────────────────────────────────────────── */
-
-typedef struct {
-    char ts_utc[HALL_EVT_TS_LEN]; /* sort key 1 (fixed width, lexical) */
-    unsigned long seq;            /* per-category counter (legacy fallback) */
-    unsigned long long gseq;      /* sort key 2: ledger-wide write order */
-    char *json;                   /* compact event JSON (OWNER) */
-} gw_hall_evt_t;
-
-typedef struct {
-    gw_hall_evt_t *items;
-    size_t count;
-    size_t cap;
-} gw_hall_evt_list_t;
 
 static int gw_hall_evt_reserve(gw_hall_evt_list_t *l, size_t extra)
 {
@@ -180,7 +169,7 @@ typedef struct {
     gw_hall_evt_list_t *out;
 } hall_walk_ctx_t;
 
-void hall_walk_visit(const char *dir, const char *name, const char *sub, void *ud)
+static void hall_walk_visit(const char *dir, const char *name, const char *sub, void *ud)
 {
     hall_walk_ctx_t *x = ud;
     if (x->depth == 3) {
@@ -197,7 +186,7 @@ void hall_walk_visit(const char *dir, const char *name, const char *sub, void *u
     gw_hall_dir_walk(sub, hall_walk_visit, &nx);
 }
 
-static void hall_walk(const char *dir, int depth, const char *tenant_filter,
+void hall_walk(const char *dir, int depth, const char *tenant_filter,
                          const char *task_filter, const char *cat_filter, gw_hall_evt_list_t *out)
 {
     hall_walk_ctx_t x = { depth, tenant_filter, task_filter, cat_filter, out };
