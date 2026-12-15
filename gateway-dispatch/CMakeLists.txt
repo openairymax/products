@@ -43,6 +43,7 @@ set(GDISPATCH_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_backend.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_forward.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_hall.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_hall_evt.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_svcdispatch.c
     # V13.2 按需激活单向通知（supervisor.activate fire-and-forget）
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_supactivate.c
