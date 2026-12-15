@@ -99,6 +99,10 @@ endif()
 # 与单元测试共用，消除桩函数依赖。排除 main.c（含 main()）。
 set(CUPOLAS_SERVICE_SOURCES
     src/service.c
+    # 0.1.21 G24：凭据保险库 / 网络访问控制 / 授权面自 service.c 拆出（公共头不变）
+    src/service_vault.c
+    src/service_net.c
+    src/service_entitlement.c
 )
 
 add_library(airy_cupolas_service STATIC ${CUPOLAS_SERVICE_SOURCES})
