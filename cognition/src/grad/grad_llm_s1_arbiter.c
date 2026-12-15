@@ -57,6 +57,33 @@ static const char GRAD_S1_ARBITER_SYSTEM_PROMPT[] =
     "- verdict=accept must still be the full contract object; never answer "
     "outside it.";
 
+/** @brief 追加一轮裁决到环形历史（保留最近 GRAD_ARBITER_MAX_HISTORY 条）。 */
+static void hist_push(grad_llm_ctx_t *ctx, const grad_verdict_t *v)
+{
+    if (!ctx || !v)
+        return;
+    char line[GRAD_ARBITER_HIST_LINE];
+    const char *code = v->defect_count ? v->defects[0].code : "none";
+    const char *node = v->defect_count ? v->defects[0].node_id : "-";
+    int n = snprintf(line, sizeof(line), "round=%u verdict=%s defects=%zu first=%s@%s",
+                     (unsigned)ctx->round_index,
+                     (v->kind == GRAD_VD_ACCEPT) ? "accept" : "reject", v->defect_count,
+                     code, node);
+    if (n < 0)
+        return;
+    if ((size_t)n >= sizeof(line))
+        line[sizeof(line) - 1] = '\0';
+
+    if (ctx->round_hist_count < GRAD_ARBITER_MAX_HISTORY) {
+        AIRY_MEMCPY(ctx->round_hist[ctx->round_hist_count], line, strlen(line) + 1);
+        ctx->round_hist_count++;
+        return;
+    }
+    for (uint32_t i = 1; i < GRAD_ARBITER_MAX_HISTORY; i++)
+        AIRY_MEMCPY(ctx->round_hist[i - 1], ctx->round_hist[i], GRAD_ARBITER_HIST_LINE);
+    AIRY_MEMCPY(ctx->round_hist[GRAD_ARBITER_MAX_HISTORY - 1], line, strlen(line) + 1);
+}
+
 airy_err_t grad_llm_s1_arbiter(const airy_gccp_goal_t *goal, const airy_grad_report_t *report,
                                const airy_task_plan_t *plan, char **out_verdict, void *user_data)
 {
