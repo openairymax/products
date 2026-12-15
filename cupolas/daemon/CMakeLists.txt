@@ -186,7 +186,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/modules/sources.cmake)
 # 编译期守卫调用，无桩实现——关掉就编不过的件不是件，是耦合。生成的
 # sources.cmake 保持全量声明（manifest L3 SSoT），装配去留由本装配域裁决。
 if(NOT TARGET airy_canary)
-    list(REMOVE_ITEM CUPOLAS_D_SOURCES src/svc_canary.c)
+    list(REMOVE_ITEM CUPOLAS_D_SOURCES src/svc_canary.c src/svc_canary_shadow.c)
 endif()
 
 add_executable(cupolas_d ${CUPOLAS_D_SOURCES})
@@ -237,7 +237,7 @@ if(WIN32)
     target_link_libraries(cupolas_d PRIVATE ws2_32 bcrypt)
 endif()
 
-# W6（0.1.20 §7）：canary 治理面（svc_canary.c）——根构建挂载 products/canary
+# W6（0.1.20 §7）：canary 治理面（svc_canary.c / 影子域 svc_canary_shadow.c）——根构建挂载 products/canary
 # 时链接（include 经链接 INTERFACE 传播）并开放 AIRY_HAS_CANARY 编译期守卫；
 # 缺席即旁路，无桩实现
 if(TARGET airy_canary)

@@ -26,11 +26,15 @@
  * 生命周期约定：实例与进程同寿命，终态（ROLLED/ADOPTED 收尾）后
  * 治理面静默，gate 放行传统固化路径，重启开新一轮——避免宿主在
  * 引擎锁内读到悬垂实例，route 热路径保持无锁。挂载点缺席即旁路。
+ *
+ * 域拆分：O-100 影子对比采样、采样入口与装配在 svc_canary_shadow.c；
+ * 共享 canary 句柄声明见 svc_canary_internal.h。
  */
 #include "cupolas_d_internal.h"
 #include "dynamic_policy_engine.h"
 #include "canary.h"
 #include "canary_sha256.h"
+#include "svc_canary_internal.h"
 /* 治理线程经线程抽象双腿解析：无调度器实现时走 platform_process.h
  * 别名，airy_core 传播 AIRY_USE_SCHEDULER_THREAD_IMPL 时声明由
  * corekern task.h 提供（线程纳入调度器任务表记账）。两腿原型一致，
@@ -51,7 +55,7 @@
  * 样本不足报未知而非按小样本噪声驱动回滚/推进。 */
 #define CAN_MIN_SAMPLES 200u
 
-static canary_t *g_can;
+canary_t *g_can;
 static airy_atomic_int_t g_run;
 static airy_thread_t g_thr;
 static uint64_t g_rb_ms;
@@ -148,91 +152,6 @@ static void can_obs_reset(void)
     g_obs.live_ns = 0;
     g_obs.old_ns = 0;
     airy_mtx_unlock(&g_obs.mtx);
-}
-
-/* ---- O-100 影子对比采样 ------------------------------------------
- * C1 影子态对真实流量并行求值旧运行集（baseline）与待激活暂存集
- * （candidate），累计一致/失配指标；canary_to_canary 以此为 C1→C2
- * 门禁的真实样本来源。输入为 "subject\0action\0resource" 打包串
- * （见 svc_canary_shadow_sample）。两个回调都在引擎锁外执行——
- * service.c 在 dpolicy_eval_match 返回后采样，不得在锁内再入引擎。 */
-#define CAN_SHADOW_INPUT_MAX 512u
-
-static int can_shadow_split(const void *in, size_t len, const char **s, const char **a,
-                            const char **r)
-{
-    const char *p = (const char *)in;
-    const char *n1;
-    const char *n2;
-
-    if (!in || len == 0)
-        return -1;
-    n1 = memchr(p, '\0', len);
-    if (!n1)
-        return -1;
-    n2 = memchr(n1 + 1, '\0', (size_t)(p + len - (n1 + 1)));
-    if (!n2)
-        return -1;
-    *s = p;
-    *a = n1 + 1;
-    *r = n2 + 1;
-    return 0;
-}
-
-static int can_shadow_baseline(void *ud, const void *in, size_t len, int *decision)
-{
-    const char *s;
-    const char *a;
-    const char *r;
-    int matched = 0;
-    dpolicy_effect_t eff;
-
-    (void)ud;
-    if (!g_dpolicy || !decision || can_shadow_split(in, len, &s, &a, &r) != 0)
-        return -1;
-    eff = dpolicy_eval_match(g_dpolicy, s, a, r, NULL, &matched);
-    /* 与执行面同口径：命中且 ALLOW 记 1，其余（含未命中）记 0 */
-    *decision = (matched && eff == DPOLICY_EFFECT_ALLOW) ? 1 : 0;
-    return 0;
-}
-
-static int can_shadow_candidate(void *ud, const void *in, size_t len, int *decision)
-{
-    const char *s;
-    const char *a;
-    const char *r;
-    int matched = 0;
-    dpolicy_effect_t eff;
-
-    (void)ud;
-    if (!g_dpolicy || !decision || can_shadow_split(in, len, &s, &a, &r) != 0)
-        return -1;
-    eff = dpolicy_eval_staged_match(g_dpolicy, s, a, r, &matched);
-    *decision = (matched && eff == DPOLICY_EFFECT_ALLOW) ? 1 : 0;
-    return 0;
-}
-
-int svc_canary_shadow_sample(const char *subject, const char *action, const char *resource)
-{
-    char buf[CAN_SHADOW_INPUT_MAX];
-    size_t ls;
-    size_t la;
-    size_t lr;
-    size_t total;
-
-    if (!g_can || !subject || !action || !resource)
-        return 0;
-    ls = strlen(subject) + 1;
-    la = strlen(action) + 1;
-    lr = strlen(resource) + 1;
-    total = ls + la + lr;
-    /* 超长请求不进影子样本：截断会改变判决语义，宁缺样本不造伪证 */
-    if (total > sizeof(buf))
-        return 0;
-    AIRY_MEMCPY_SAFE(buf, subject, ls, sizeof(buf));
-    AIRY_MEMCPY_SAFE(buf + ls, action, la, sizeof(buf) - ls);
-    AIRY_MEMCPY_SAFE(buf + ls + la, resource, lr, sizeof(buf) - ls - la);
-    return canary_shadow_eval(g_can, buf, total);
 }
 
 static const dpolicy_canary_ops_t g_ops = {
@@ -459,9 +378,8 @@ int svc_canary_on(void)
     canary_ks_env("AIRY_CUPOLAS_CANARY_KILL");
     if (canary_new(&g_can, airy_runtime_dir(), "policy") != 0)
         return -1;
-    /* O-100：C1 影子期真实流量对比接线（旧运行集 vs 待激活暂存集） */
-    canary_shadow_policy(g_can, can_shadow_baseline, can_shadow_candidate, NULL);
-    cupolas_service_set_shadow_sampler(svc_canary_shadow_sample);
+    /* O-100：C1 影子期真实流量对比与采样钩子接线在影子域 */
+    can_sh_attach();
     /* 启动对账：上次采纳的 manifest 与当前基线比对，漂移即标记待重放 */
     if (can_fp(fp) == 0 && canary_verify(g_can, fp) == -2)
         SVC_LOG_WARN("canary manifest replay pending (base drift)");
