@@ -58,4 +58,8 @@ struct safety_guard_context_s {
     char emergency_reason[256];
 };
 
+safety_decision_t sg_def_check(safety_guard_context_t *ctx, safety_guard_type_t type,
+                               const safety_guard_descriptor_t *guard,
+                               const safety_event_t *event, safety_result_t *result);
+
 #endif /* AIRY_SAFETY_GUARD_INTERNAL_H */

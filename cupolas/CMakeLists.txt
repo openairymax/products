@@ -166,6 +166,7 @@ set(CUPOLAS_SOURCES
     # safety_guard 按功能域拆分：生命周期/规则匹配与策略执行/策略管理/配额/审核/回调与紧急停止
     src/guards/safety_guard.c
     src/guards/safety_guard_check.c
+    src/guards/safety_guard_defaults.c
     src/guards/safety_guard_policy.c
     src/guards/safety_guard_quota.c
     src/guards/safety_guard_audit.c
