@@ -231,6 +231,7 @@ set(CUPOLAS_HEADERS
     include/cupolas.h
     src/cupolas_internal.h
     src/utils/cupolas_utils.h
+    src/utils/cupolas_utils_macros.h
     src/cupolas_metrics.h
     src/cupolas_monitoring.h
     src/cupolas_monitoring_internal.h
