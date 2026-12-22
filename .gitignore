@@ -10,8 +10,7 @@
 # ---------------------------------------------------------------------------
 !.gitignore
 !.gitmodules
-!.github
-!.github/**
+# CI 已收口到 agentrt/.github，本管理仓不再有 .github（不追踪、不公开）。
 !LICENSE
 !NOTICE
 !README.md
