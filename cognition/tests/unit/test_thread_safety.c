@@ -70,6 +70,9 @@ airy_cognition_engine_t *create_default_engine(airy_plan_strategy_t **out_fallba
     airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, &engine);
     assert(err == AIRY_SUCCESS);
     assert(engine != NULL);
+    /* 本组用例不接 LLM；GRAD 默认启用且无 LLM 时 fail-closed（C-19），
+     * 关闭 GRAD 以验证引擎错误处理/并发路径本身。 */
+    airy_cognition_set_grad_enabled(engine, 0);
     if (out_fallback)
         *out_fallback = attach_fallback(engine);
     return engine;
@@ -131,6 +134,9 @@ void *thread_worker(void *arg)
     airy_plan_strategy_t *fallback = NULL;
     airy_err_t err = airy_cognition_create_take(new_primary_strat(), NULL, &engine);
     if (err == AIRY_SUCCESS && engine != NULL) {
+        /* 本组用例不接 LLM；GRAD 默认启用且无 LLM 时 fail-closed（C-19），
+         * 关闭 GRAD 以验证引擎并发/策略路径本身。 */
+        airy_cognition_set_grad_enabled(engine, 0);
         fallback = attach_fallback(engine);
         printf("    [Thread %d] Engine created\n", args->thread_id);
 
@@ -200,6 +206,9 @@ void *thread_feedback_worker(void *arg)
     airy_err_t err =
         airy_cognition_create_ex_take(&config, new_primary_strat(), NULL, &engine);
     if (err == AIRY_SUCCESS && engine != NULL) {
+        /* 本组用例不接 LLM；GRAD 默认启用且无 LLM 时 fail-closed（C-19），
+         * 关闭 GRAD 以验证引擎并发/策略路径本身。 */
+        airy_cognition_set_grad_enabled(engine, 0);
         fallback = attach_fallback(engine);
         printf("    [FB-Thread %d] Engine created with feedback\n", args->thread_id);
 
@@ -287,6 +296,9 @@ void *thread_strategy_worker(void *arg)
         disp = NULL;
     }
     if (err == AIRY_SUCCESS && engine != NULL) {
+        /* 本组用例不接 LLM；GRAD 默认启用且无 LLM 时 fail-closed（C-19），
+         * 关闭 GRAD 以验证引擎并发/策略路径本身。 */
+        airy_cognition_set_grad_enabled(engine, 0);
         fallback = attach_fallback(engine);
         printf("    [ST-Thread %d] Engine created with strategies\n", args->thread_id);
 
@@ -369,6 +381,7 @@ void *thread_mix_worker(void *arg)
     }
 
     if (err == AIRY_SUCCESS && engine != NULL) {
+        airy_cognition_set_grad_enabled(engine, 0);
         airy_plan_strategy_t *fallback = attach_fallback(engine);
         airy_task_plan_t *plan = NULL;
         err = airy_cognition_process(engine, args->input, strlen(args->input), &plan);
