@@ -21,19 +21,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GATEWAY_DISPATCH_HALL_STATE_REL "agentrt/state/work_hall_state.json"
-
-void hall_state_path(char *buf, size_t cap)
-{
-    /* 收敛到 data/agentrt/state（AIRY_HOME 路径体系），与写入方
-     * work_hall_persist.c 一致。 */
-    const char *data = airy_data_dir();
-    if (data && data[0])
-        snprintf(buf, cap, "%s/%s", data, GATEWAY_DISPATCH_HALL_STATE_REL);
-    else
-        snprintf(buf, cap, "%s", GATEWAY_DISPATCH_HALL_STATE_REL);
-}
-
 void hall_root(char *buf, size_t cap)
 {
     const char *data = airy_data_dir();

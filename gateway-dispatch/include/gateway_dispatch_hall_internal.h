@@ -30,7 +30,6 @@ typedef struct {
     size_t cap;
 } gw_hall_evt_list_t;
 
-void hall_state_path(char *buf, size_t cap);
 void hall_root(char *buf, size_t cap);
 char *hall_respond(const cJSON *id, cJSON *result);
 void gw_hall_evt_sort(gw_hall_evt_list_t *l);

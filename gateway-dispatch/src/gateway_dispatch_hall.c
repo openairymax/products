@@ -8,11 +8,12 @@
  * 事件流目录遍历与排序原语在 gateway_dispatch_hall_evt.c。
  *
  * Unlike the other namespaces (pure <ns>.<method> forwarding to a daemon),
- * hall.* is implemented directly inside the gateway: it reads the persisted
- * single-source-of-truth files that the runtime writes under AIRY_HOME —
- *   - work hall board : $AIRY_HOME/data/agentrt/state/work_hall_state.json
- *   - hall store      : $AIRY_HOME/data/agentrt/hall/<tenant>/<task>/<cat>/events.json
- * and merges in the live agent roster from agent_d (agent.list). Any client
+ * hall.* is implemented directly inside the gateway: it reads the hall event
+ * ledger that the runtime writes under AIRY_HOME —
+ *   $AIRY_HOME/data/agentrt/hall/<tenant>/<task>/<cat>/events.json
+ * and derives the task board from those events (single source of truth; the
+ * retired in-process work_hall_state.json file is no longer read), then
+ * merges in the live agent roster from agent_d (agent.list). Any client
  * (Rust TUI / C CLI / HTTP) therefore sees the same board / event stream /
  * decision chain without owning the in-process hall handle.
  *
@@ -46,7 +47,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GATEWAY_DISPATCH_HALL_STATE_REL "agentrt/state/work_hall_state.json"
 #define GATEWAY_DISPATCH_HALL_DEFAULT_STREAM_LIMIT 512
 #define GATEWAY_DISPATCH_HALL_MAX_LIMIT 8192
 
@@ -74,11 +74,10 @@ static bool hall_board_is_task_category(const cJSON *cat)
            strcmp(c, "issue") == 0 || strcmp(c, "result") == 0;
 }
 
-/* 看板事件回退（0.1.21 L-9）：work_hall_state.json 只记被调度器派发的任务，
- * 同步 agent.run 不经过调度、失败与取消此前也不落终态事件，看板因此恒空
- * 或恒挂 running。board 为空时按 hall 事件派生：同一 execution_id 以最新
- * run_result 定终态，未出现终态即为 running。字段对齐 TUI 的
- * HallBoardEntry 契约，不塞类型不匹配的数值 task_id。 */
+/* 看板派生（0.1.21 L-9 / C-18）：任务状态的单一事实源是 agent_d 写入的
+ * hall 事件账本。同一 task_id 以最新 task_state 事件定终态（未出现终态即
+ * running），run_result 仅作旧数据兼容。字段对齐 TUI 的 HallBoardEntry
+ * 契约，不塞类型不匹配的数值 task_id。 */
 static void hall_board_fill(cJSON *entries)
 {
     char root[GW_HALL_PATH_MAX];
@@ -173,40 +172,11 @@ static char *hall_board(const gateway_dispatch_ctx_t *ctx, const cJSON *id)
     cJSON *result = cJSON_CreateObject();
     cJSON *entries = cJSON_CreateArray();
     cJSON_AddItemToObject(result, "entries", entries);
-    cJSON_AddStringToObject(result, "source", GATEWAY_DISPATCH_HALL_STATE_REL);
+    cJSON_AddStringToObject(result, "source", "hall_events");
 
-    char state_path[GW_HALL_PATH_MAX];
-    hall_state_path(state_path, sizeof(state_path));
-    char *raw = NULL;
-    if (airy_io_read_file(state_path, &raw, NULL) == 0 && raw) {
-        cJSON *state = cJSON_Parse(raw);
-        AIRY_FREE(raw);
-        if (state) {
-            cJSON *board = cJSON_GetObjectItem(state, "board");
-            if (cJSON_IsArray(board)) {
-                int n = cJSON_GetArraySize(board);
-                for (int i = 0; i < n; i++) {
-                    cJSON *e = cJSON_GetArrayItem(board, i);
-                    cJSON *dup = cJSON_Duplicate(e, 1);
-                    if (dup)
-                        cJSON_AddItemToArray(entries, dup);
-                }
-            }
-            cJSON_Delete(state);
-        }
-    }
-
-    /* C-18：看板与 replay 同源。state 文件只记被调度器派发的任务，而
-     * 同步 task.submit 不经过调度，因此事件派生必须始终执行并与 state
-     * 合并（state 条目优先建条目，事件补齐状态/进度），不能只在空板时
-     * 回退——否则一份陈旧 state 会把新任务全部遮住。 */
-    bool from_state = cJSON_GetArraySize(entries) > 0;
+    /* C-18：看板与 replay 同源，只从 hall 事件账本派生，不再读取已退役
+     * 进程内大厅留下的 work_hall_state.json（无写入方，避免第二事实源）。 */
     hall_board_fill(entries);
-    if (!from_state && cJSON_GetArraySize(entries) > 0)
-        cJSON_ReplaceItemInObject(result, "source", cJSON_CreateString("hall_events"));
-    else if (from_state && cJSON_GetArraySize(entries) > 0)
-        cJSON_ReplaceItemInObject(result, "source",
-                                  cJSON_CreateString(GATEWAY_DISPATCH_HALL_STATE_REL "+hall_events"));
 
     /* Live agent roster from agent_d (best effort; failure -> empty list) */
     cJSON *agents = cJSON_CreateArray();
