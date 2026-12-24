@@ -12,6 +12,7 @@
 
 #include "audit_chain_internal.h"
 
+#include "airy_sha256.h"
 #include "atomic_compat.h"
 #include "platform.h"
 #include "security/cupolas_error.h"
@@ -21,10 +22,6 @@
 
 #ifndef LOG_ERROR
 #include "logging.h"
-#endif
-
-#ifdef AIRY_HAS_OPENSSL
-#include <openssl/sha.h>
 #endif
 
 static char g_last_hash[65] = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -47,57 +44,25 @@ void audit_chain_init(void)
  */
 static void chain_hash(const audit_entry_t *entry, const char *prev_hash, char *hash_out)
 {
-#ifdef AIRY_HAS_OPENSSL
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    SHA256_CTX sha256;
-    SHA256_Init(&sha256);
-    SHA256_Update(&sha256, prev_hash, strlen(prev_hash));
-    SHA256_Update(&sha256, entry->agent_id ? entry->agent_id : "",
-                  entry->agent_id ? strlen(entry->agent_id) : 0);
-    SHA256_Update(&sha256, &entry->timestamp_ms, sizeof(entry->timestamp_ms));
-    SHA256_Update(&sha256, entry->action ? entry->action : "",
-                  entry->action ? strlen(entry->action) : 0);
-    SHA256_Update(&sha256, entry->resource ? entry->resource : "",
-                  entry->resource ? strlen(entry->resource) : 0);
-    SHA256_Update(&sha256, entry->detail ? entry->detail : "",
-                  entry->detail ? strlen(entry->detail) : 0);
-    SHA256_Update(&sha256, &entry->result, sizeof(entry->result));
-
-    unsigned char digest[SHA256_DIGEST_LENGTH];
-    SHA256_Final(digest, &sha256);
-#pragma GCC diagnostic pop
-
-    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++) {
+    airy_sha_ctx_t c;
+    unsigned char digest[32];
+    airy_sha_init(&c);
+    airy_sha_update(&c, (const unsigned char *)prev_hash, strlen(prev_hash));
+    airy_sha_update(&c, (const unsigned char *)(entry->agent_id ? entry->agent_id : ""),
+                    entry->agent_id ? strlen(entry->agent_id) : 0);
+    airy_sha_update(&c, (const unsigned char *)&entry->timestamp_ms,
+                    sizeof(entry->timestamp_ms));
+    airy_sha_update(&c, (const unsigned char *)(entry->action ? entry->action : ""),
+                    entry->action ? strlen(entry->action) : 0);
+    airy_sha_update(&c, (const unsigned char *)(entry->resource ? entry->resource : ""),
+                    entry->resource ? strlen(entry->resource) : 0);
+    airy_sha_update(&c, (const unsigned char *)(entry->detail ? entry->detail : ""),
+                    entry->detail ? strlen(entry->detail) : 0);
+    airy_sha_update(&c, (const unsigned char *)&entry->result, sizeof(entry->result));
+    airy_sha_final(&c, digest);
+    for (int i = 0; i < 32; i++)
         snprintf(hash_out + i * 2, 3, "%02x", digest[i]);
-    }
     hash_out[64] = '\0';
-#else
-
-    uint32_t checksum = 0;
-    const char *str = prev_hash;
-    while (*str)
-        checksum = checksum * 31 + (unsigned char)*str++;
-    if (entry->agent_id) {
-        str = entry->agent_id;
-        while (*str)
-            checksum = checksum * 31 + (unsigned char)*str++;
-    }
-    checksum ^= (uint32_t)entry->timestamp_ms;
-    if (entry->action) {
-        str = entry->action;
-        while (*str)
-            checksum = checksum * 31 + (unsigned char)*str++;
-    }
-    if (entry->resource) {
-        str = entry->resource;
-        while (*str)
-            checksum = checksum * 31 + (unsigned char)*str++;
-    }
-    checksum ^= (uint32_t)entry->result;
-    snprintf(hash_out, 65, "%016x%016x%016x%016x", checksum, checksum ^ 0xAAAAAAAA,
-             checksum ^ 0x55555555, checksum ^ 0xFFFFFFFF);
-#endif
 }
 
 int audit_chain_commit(audit_rotator_t *rotator, audit_entry_t *entry)
