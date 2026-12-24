@@ -57,10 +57,6 @@ typedef enum {
 
 gccp_act_t gccp_act_class(const char *input, size_t input_len);
 
-/* 非交互流水线回退：AIRY_GCCP_ASSUME_NO_INTERACTION 严格等于 "1" 时，
- * probe 一律强制 need_interaction=0 / question_count=0（绝不发问）。 */
-int gccp_silent(void);
-
 /* OCP 求解域（gccp_ocp.c，O-103）：目标澄清契约（gccp.h 的 Q1→Φ 终端
  * 约束 / Q2→x0 / Q3→U 约束 / Q5→终端校验）的最小真实最优控制求解路径。
  * 双积分器模型 ẋ1=x2、ẋ2=u、代价 ∫u²dt；PMP 极值控制 u*=clamp(−λ2/2)；

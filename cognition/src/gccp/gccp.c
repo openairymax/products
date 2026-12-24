@@ -42,19 +42,13 @@
  *   - 只读（READ）：强制不交互、清空问题集（只读动作不得弹确认）；
  *   - 写/装/提权（WRITE/INSTALL/PRIV）：强制交互；模型没给问题时种入一条
  *     verify 必答问题（高危动作在无确认时不得执行）；
- *   - 未知（UNKNOWN）：不覆盖，保留模型/启发式的判定；
- *   - AIRY_GCCP_ASSUME_NO_INTERACTION=1：整体回退为绝不发问。
+ *   - 未知（UNKNOWN）：不覆盖，保留模型/启发式的判定。
  * 所有返回 probe 的路径（简单门/无闭包/LLM 失败/解析失败/最终解析）都必须
  * 调用本函数，否则短命令（如 sudo rm）会因简单门绕过确认。 */
 static void probe_guard(airy_gccp_probe_t *probe, const char *input, size_t input_len)
 {
     if (!probe)
         return;
-    if (gccp_silent()) {
-        probe->need_interaction = 0;
-        probe->question_count = 0;
-        return;
-    }
     gccp_act_t act = gccp_act_class(input, input_len);
     if (act == GCCP_ACT_READ) {
         probe->need_interaction = 0;

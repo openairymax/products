@@ -220,7 +220,7 @@ void gccp_ocp_refine(airy_gccp_probe_t *probe, const char *input, size_t input_l
 {
     if (!probe || !probe->prefill)
         return;
-    /* 配置门控（镜像 gccp_silent 严格 "1" 判定）：关闭时零行为变化 */
+    /* 配置门控：AIRY_GCCP_OCP 严格等于 "1" 时才启用名义目标可达性求解 */
     const char *env = getenv("AIRY_GCCP_OCP");
     if (!env || env[0] != '1' || env[1] != '\0')
         return;

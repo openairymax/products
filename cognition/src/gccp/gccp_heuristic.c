@@ -257,8 +257,4 @@ gccp_act_t gccp_act_class(const char *input, size_t input_len)
     return GCCP_ACT_UNKNOWN;
 }
 
-int gccp_silent(void)
-{
-    const char *env = getenv("AIRY_GCCP_ASSUME_NO_INTERACTION");
-    return env && env[0] == '1' && env[1] == '\0';
-}
+

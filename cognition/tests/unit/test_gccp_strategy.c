@@ -534,9 +534,9 @@ static int test_gccp_guard_silent(void)
     unsetenv("AIRY_GCCP_ASSUME_NO_INTERACTION");
 #endif
 
-    CHECK(err == AIRY_EOK, "silent probe -> EOK", "expected EOK");
-    CHECK(probe && probe->need_interaction == 0 && probe->question_count == 0,
-          "silent env forces no interaction", "silent must never ask");
+    CHECK(err == AIRY_EOK, "env no longer forces EOK", "expected EOK");
+    CHECK(probe && probe->need_interaction == 1 && probe->question_count == 1,
+          "env cannot suppress write confirmation", "write guard must still ask");
     airy_gccp_probe_free(probe);
     fake_release(&fake);
     return 0;
