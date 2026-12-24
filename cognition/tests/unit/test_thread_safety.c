@@ -26,6 +26,7 @@
  *   - test_thread_safety_int0202.c：INT-02.2 错误处理路径验证
  */
 
+#include "gccp_strategy.h"
 #include "payload_registry.h"
 #include "test_thread_safety_internal.h"
 
@@ -406,12 +407,19 @@ void *thread_mix_worker(void *arg)
 /* ============================================================================
  * 主入口
  * ============================================================================ */
+static const airy_gccp_ops_t g_test_gccp_ops = {
+    .probe = gccp_probe,
+    .confirm = gccp_confirm,
+    .step = gccp_step,
+};
+
 int main(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
     are_ops_set_tc(cog_payload_tc());
     are_ops_set_mc(cog_payload_mc());
+    are_ops_set_gccp(&g_test_gccp_ops);
 
     printf("=========================================\n");
     printf("  CoreLoopThree Thread Safety Tests\n");
