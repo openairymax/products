@@ -476,12 +476,11 @@ char *gateway_dispatch_protocol_entry(void *request, void *user_data)
         char *resp = NULL;
         int rc = gw_proto_router_route((gw_proto_router_t *)ectx->router, proto, method, path, body,
                                        &resp);
-        if (rc != 0 || !resp) {
-            char msg[256];
-            snprintf(msg, sizeof(msg), "Protocol handler failed: proto=%d rc=%d", (int)proto, rc);
-            return gateway_dispatch_jsonrpc_error(-32603, msg, NULL);
-        }
-        return resp;
+        if (resp)
+            return resp;
+        char msg[256];
+        snprintf(msg, sizeof(msg), "Protocol handler failed: proto=%d rc=%d", (int)proto, rc);
+        return gateway_dispatch_jsonrpc_error(-32603, msg, NULL);
     }
 
     return gateway_dispatch_handle((void *)body, ectx->dispatch_ctx);

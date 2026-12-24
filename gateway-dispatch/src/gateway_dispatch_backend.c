@@ -129,8 +129,7 @@ int gateway_dispatch_tool_exec(const char *tool_name, const char *arguments_json
  *
  * @param method        llm_d service method name ("embeddings" / "complete").
  * @param params        Params object; owned by this helper and always freed.
- * @param response_json On llm_d error: the printable error envelope, owned by
- *                      the caller. Otherwise NULL.
+ * @param response_json Kept NULL; internal error envelopes are never emitted.
  * @param out_root      On success: the parsed JSON-RPC root, owned by the
  *                      caller. Left NULL on failure.
  * @return 0 on success, -1 on transport/parse failure.
@@ -159,9 +158,9 @@ static int llm_dispatch(const char *method, cJSON *params, char **response_json,
         return -1;
 
     if (cJSON_GetObjectItem(root, "error")) {
-        *response_json = cJSON_PrintUnformatted(root);
+        /* 内部错误信封不得原样透传给外部 OpenAI 客户端。 */
         cJSON_Delete(root);
-        return *response_json ? 0 : -1;
+        return -1;
     }
 
     *out_root = root;
