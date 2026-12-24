@@ -39,6 +39,8 @@ typedef struct ml_dispatch_data {
     size_t history_pos;
     uint64_t last_dispatch_time_ns;
     char last_selected_agent_id[128];
+    float last_features[ML_FEATURE_COUNT];
+    int last_valid;
 } ml_dispatch_data_t;
 
 enum ml_feature_index {
@@ -58,37 +60,39 @@ static float normalize_cost(float cost)
     return 1.0f / (1.0f + cost);
 }
 
-static float compute_agent_score(ml_dispatch_data_t *data, const agent_info_t *info)
+static void fill_features(const agent_info_t *info, float *features)
 {
-    if (!info)
-        return 0.0f;
-
-    float features[ML_FEATURE_COUNT];
     features[ML_FEATURE_COST] = normalize_cost(info->cost_estimate);
     features[ML_FEATURE_SUCCESS_RATE] = info->success_rate;
     features[ML_FEATURE_TRUST] = info->trust_score;
     features[ML_FEATURE_PRIORITY] = info->priority > 0 ? (float)info->priority / 10.0f : 0.1f;
-
     for (size_t i = 0; i < ML_FEATURE_COUNT; i++) {
         if (features[i] < 0.0f)
             features[i] = 0.0f;
         if (features[i] > 1.0f)
             features[i] = 1.0f;
     }
+}
 
+static float compute_agent_score(ml_dispatch_data_t *data, const agent_info_t *info)
+{
+    if (!info)
+        return 0.0f;
+
+    float features[ML_FEATURE_COUNT];
+    fill_features(info, features);
     float score = 0.0f;
     for (size_t i = 0; i < ML_FEATURE_COUNT; i++) {
         score += data->feature_weights[i] * features[i];
     }
-
     return score;
 }
 
-static void ml_update_weights(ml_dispatch_data_t *data, float reward)
+static void ml_update_weights(ml_dispatch_data_t *data, float delta)
 {
     float lr = data->learning_rate;
     for (size_t i = 0; i < ML_FEATURE_COUNT; i++) {
-        data->feature_weights[i] += lr * reward * data->feature_weights[i] * 0.01f;
+        data->feature_weights[i] += lr * delta * data->last_features[i];
         if (data->feature_weights[i] < 0.01f)
             data->feature_weights[i] = 0.01f;
         if (data->feature_weights[i] > 10.0f)
@@ -140,6 +144,7 @@ static airy_err_t ml_dispatch(const airy_task_node_t *task, const void **candida
         if (err == AIRY_SUCCESS && agent_count > 0 && agents) {
             float best_score = -1.0f;
             const char *best_id = NULL;
+            const agent_info_t *best_info = NULL;
 
             for (size_t i = 0; i < agent_count; i++) {
                 if (!agents[i])
@@ -148,11 +153,14 @@ static airy_err_t ml_dispatch(const airy_task_node_t *task, const void **candida
                 if (score > best_score) {
                     best_score = score;
                     best_id = agents[i]->agent_id;
+                    best_info = agents[i];
                 }
             }
 
             if (best_id) {
                 *out_agent_id = AIRY_STRDUP(best_id);
+                fill_features(best_info, data->last_features);
+                data->last_valid = 1;
                 snprintf(data->last_selected_agent_id, sizeof(data->last_selected_agent_id), "%s",
                          best_id);
                 data->last_dispatch_time_ns = airy_time_ns();
@@ -164,6 +172,7 @@ static airy_err_t ml_dispatch(const airy_task_node_t *task, const void **candida
     if (candidates && count > 0) {
         float best_score = -1.0f;
         const char *best_id = NULL;
+        const agent_info_t *best_info = NULL;
 
         for (size_t i = 0; i < count; i++) {
             const agent_info_t *info = (const agent_info_t *)candidates[i];
@@ -173,11 +182,14 @@ static airy_err_t ml_dispatch(const airy_task_node_t *task, const void **candida
             if (score > best_score) {
                 best_score = score;
                 best_id = info->agent_id;
+                best_info = info;
             }
         }
 
         if (best_id) {
             *out_agent_id = AIRY_STRDUP(best_id);
+            fill_features(best_info, data->last_features);
+            data->last_valid = 1;
             snprintf(data->last_selected_agent_id, sizeof(data->last_selected_agent_id), "%s",
                      best_id);
             data->last_dispatch_time_ns = airy_time_ns();
@@ -277,13 +289,17 @@ airy_err_t airy_dispatching_ml_report_outcome(airy_dispatching_strategy_t *strat
     if (reward > 1.0f)
         reward = 1.0f;
 
+    float avg_before = ml_average_reward(data);
     data->reward_history[data->history_pos] = reward;
     data->history_pos = (data->history_pos + 1) % ML_MAX_HISTORY;
     if (data->history_count < ML_MAX_HISTORY) {
         data->history_count++;
     }
 
-    ml_update_weights(data, reward - ml_average_reward(data));
+    if (data->last_valid) {
+        ml_update_weights(data, reward - avg_before);
+        data->last_valid = 0;
+    }
 
     return AIRY_SUCCESS;
 }
