@@ -13,11 +13,19 @@
 #include "cupolas_runtime_protection_internal.h"
 
 #include "error.h"
+#include "logging.h"
 
 int cupolas_cfi_enable(const cupolas_cfi_config_t *manager)
 {
-    if (!manager)
+    if (!manager || !manager->enable_cfi)
         return AIRY_EINVAL;
+    if (manager->cfi_level < 1 || manager->cfi_level > 3)
+        return AIRY_EINVAL;
+    if (manager->enable_safestack || manager->enable_shadow_stack ||
+        manager->enable_ibt || manager->enable_cet) {
+        AIRY_LOG_WARN("cupolas: CFI hardware/compiler features requested but not provided");
+        return AIRY_ERR_NOT_SUPPORTED;
+    }
 
     g_runtime_prot.cfi_target_count = 0;
     g_runtime_prot.cfi_check_count = 0;
