@@ -57,6 +57,7 @@ int gateway_dispatch_tool_exec(const char *tool_name, const char *arguments_json
         return -1;
     }
     cJSON_AddStringToObject(params, "tool_id", tool_name);
+    cJSON_AddStringToObject(params, "agent_id", GATEWAY_DISPATCH_EXTERNAL_AGENT_ID);
     cJSON *pargs = cJSON_Parse(arguments_json && arguments_json[0] ? arguments_json : "{}");
     cJSON_AddItemToObject(params, "params", pargs ? pargs : cJSON_CreateObject());
     char *params_str = cJSON_PrintUnformatted(params);

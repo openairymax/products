@@ -26,6 +26,7 @@
 #include "platform.h"
 #include "daemon_security.h"
 #include "gateway_aipc_client.h" /* southbound face owns the transport */
+#include "gateway_auth.h"
 
 #include "syscalls.h"
 
@@ -171,12 +172,40 @@ int gateway_dispatch_acl_check_tool(const gateway_dispatch_ctx_t *ctx, const cha
     return 0;
 }
 
+static int fwd_tool_exec_method(const char *method)
+{
+    return strcmp(method, "execute") == 0 || strcmp(method, "execute_tool") == 0 ||
+           strcmp(method, "submit") == 0;
+}
+
+/* 非本地对端不得以自报主体或自带风险豁免直接驱动工具执行：统一绑定
+ * external 主体、剥离 allow_dangerous，并先经 PDP/PEP 裁定工具许可。 */
+static int fwd_tool_remote_guard(cJSON *params, const char *method,
+                                 const gateway_dispatch_ctx_t *ctx)
+{
+    if (strcmp(method, "approve") == 0)
+        return -1;
+    if (!cJSON_IsObject(params))
+        return fwd_tool_exec_method(method) ? -1 : 0;
+    if (fwd_tool_exec_method(method)) {
+        cJSON *tid = cJSON_GetObjectItem(params, "tool_id");
+        const char *name = cJSON_IsString(tid) ? tid->valuestring : NULL;
+        if (!name || !name[0] || gateway_dispatch_acl_check_tool(ctx, name) != 0)
+            return -1;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(params, "allow_dangerous");
+    cJSON_DeleteItemFromObjectCaseSensitive(params, "agent_id");
+    cJSON_AddStringToObject(params, "agent_id", "external");
+    return 0;
+}
+
 /**
  * @brief Namespace method forwarding: gateway JSON-RPC <ns>.<method> ->
  *        daemon <method>
  *
  * Same pass-through mode as gateway_dispatch_mem_call: params/response are forwarded
- * as-is, the response id is rewritten to the request id.
+ * as-is, the response id is rewritten to the request id. For tool namespace requests
+ * from non-loopback peers the identity and risk flags are bound at the boundary.
  *
  * 方法存在性校验已由主派发经能力注册表（gateway_dispatch_cap_find）完成。
  * wire 方法名取自注册表（rule->method），不再按目标命名空间截取
@@ -186,14 +215,21 @@ int gateway_dispatch_acl_check_tool(const gateway_dispatch_ctx_t *ctx, const cha
  * @return Complete JSON-RPC response string from the target daemon
  *         (AIRY_MALLOC), or an error response on failure
  */
-char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward_rule_t *rule)
+char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward_rule_t *rule,
+                                  const gateway_dispatch_ctx_t *ctx)
 {
     if (!rule || !rule->ns || !rule->method || !*rule->method)
         return gateway_dispatch_jsonrpc_error(-32601, "Method not found",
                              cJSON_GetObjectItem(root, "id"));
 
-    return svc_forward(root, rule->ns, rule->method,
-                       cJSON_GetObjectItem(root, "params"),
+    cJSON *params = cJSON_GetObjectItem(root, "params");
+    if (strcmp(rule->ns, "tool") == 0 && !gw_auth_scope_is_local()) {
+        if (fwd_tool_remote_guard(params, rule->method, ctx) != 0)
+            return gateway_dispatch_jsonrpc_error(-32603, "Permission denied",
+                                                  cJSON_GetObjectItem(root, "id"));
+    }
+
+    return svc_forward(root, rule->ns, rule->method, params,
                        (uint32_t)rule->timeout_ms, NULL);
 }
 

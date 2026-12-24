@@ -104,7 +104,8 @@ char *gateway_dispatch_jsonrpc_emit(cJSON *rroot, const cJSON *req_id);
 char *gateway_dispatch_svc_call(const char *sock_path, const char *method, const char *params_json,
                   int timeout_ms);
 int gateway_dispatch_acl_check_tool(const gateway_dispatch_ctx_t *ctx, const char *tool_name);
-char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward_rule_t *rule);
+char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward_rule_t *rule,
+                                  const gateway_dispatch_ctx_t *ctx);
 char *gateway_dispatch_mem_call(cJSON *root);
 char *gateway_dispatch_llm_list_models(cJSON *root, const gateway_dispatch_ctx_t *ctx);
 char *gateway_dispatch_tool_approval_call(cJSON *root, const gateway_dispatch_ctx_t *ctx,

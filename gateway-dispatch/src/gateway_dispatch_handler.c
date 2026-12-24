@@ -36,6 +36,7 @@
 #include "gateway_protocol_router.h"
 #include "daemon_security.h"
 #include "http_gateway.h"
+#include "gateway_auth.h"
 
 #include "svc_model_defaults.h"
 
@@ -238,6 +239,9 @@ char *gateway_dispatch_handle(void *request, void *user_data)
         /* SSoT 契约版本校验（0.1.6 P1-4）：调用方可经 params.cap_version 声明
          * 期望契约版本；不匹配即拒绝，防止按过时契约调用。未声明不强制。 */
         cJSON *params = cJSON_GetObjectItem(root, "params");
+        /* 非回环对端不得携带风险豁免开关；审批必须由本地/受信侧显式完成。 */
+        if (cJSON_IsObject(params) && !gw_auth_scope_is_local())
+            cJSON_DeleteItemFromObjectCaseSensitive(params, "allow_dangerous");
         cJSON *ver = params ? cJSON_GetObjectItem(params, "cap_version") : NULL;
         if (ver && cJSON_IsNumber(ver) && ver->valuedouble > 0 &&
             gateway_dispatch_cap_check_version(cap->cap_key, (int)ver->valuedouble) != 0) {
@@ -313,7 +317,7 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             break;
         case GATEWAY_DISPATCH_CAP_KIND_FWD: {
             gateway_dispatch_ns_forward_rule_t rule = {cap->ns, gateway_dispatch_cap_ns_timeout(cap->ns), cap->method};
-            resp = gateway_dispatch_ns_forward(root, &rule);
+            resp = gateway_dispatch_ns_forward(root, &rule, ctx);
             break;
         }
         default:
