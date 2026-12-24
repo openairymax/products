@@ -223,7 +223,7 @@ char *gateway_dispatch_ns_forward(cJSON *root, const gateway_dispatch_ns_forward
                              cJSON_GetObjectItem(root, "id"));
 
     cJSON *params = cJSON_GetObjectItem(root, "params");
-    if (strcmp(rule->ns, "tool") == 0 && !gw_auth_scope_is_local()) {
+    if (strcmp(rule->ns, "tool") == 0 && !gw_local_is()) {
         if (fwd_tool_remote_guard(params, rule->method, ctx) != 0)
             return gateway_dispatch_jsonrpc_error(-32603, "Permission denied",
                                                   cJSON_GetObjectItem(root, "id"));
