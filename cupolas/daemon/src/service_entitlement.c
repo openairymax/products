@@ -48,6 +48,39 @@ int cupolas_service_entitlements_load(cupolas_service_t *svc,
     return AIRY_SUCCESS;
 }
 
+static int entl_kind_id(const char *kind)
+{
+    static const char *const names[] = {"fs", "net", "ipc", "syscall", "capability", "vault"};
+    for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++) {
+        if (strcmp(kind, names[i]) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static int entl_eval(cupolas_entitlements_t *e, int kind_id,
+                     const cupolas_entitlements_check_params_t *params)
+{
+    const char *p1 = params->param1;
+    const char *p2 = params->param2;
+    switch (kind_id) {
+    case 0:
+        return cupolas_entitlements_check_fs(e, p1, p2 ? p2 : "read");
+    case 1: {
+        uint16_t port = p2 ? (uint16_t)strtoul(p2, NULL, 10) : 0;
+        return cupolas_entitlements_check_net(e, p1, port, "tcp", "outbound");
+    }
+    case 2:
+        return cupolas_entitlements_check_ipc(e, p1, p2 ? p2 : "call");
+    case 3:
+        return cupolas_entitlements_check_syscall(e, p1);
+    case 4:
+        return cupolas_entitlements_check_capability(e, p1);
+    default:
+        return cupolas_entitlements_check_vault(e, p1, p2 ? p2 : "read");
+    }
+}
+
 int cupolas_service_entitlements_check(cupolas_service_t *svc,
                                        const cupolas_entitlements_check_params_t *params,
                                        cupolas_entitlements_check_result_t *out)
@@ -56,6 +89,14 @@ int cupolas_service_entitlements_check(cupolas_service_t *svc,
         return AIRY_ERR_INVALID_PARAM;
     if (!params->kind || !params->param1)
         return AIRY_ERR_INVALID_PARAM;
+
+    /* 参数合法性先于状态门禁：未知类别是调用错误，不因授权书未验签而改变语义 */
+    int kind_id = entl_kind_id(params->kind);
+    if (kind_id < 0) {
+        out->allowed = 0;
+        out->err = AIRY_ERR_INVALID_PARAM;
+        return AIRY_ERR_INVALID_PARAM;
+    }
 
     if (!svc->entitlements) {
         SVC_LOG_WARN("cupolas.entitlements_check: no entitlements loaded — call "
@@ -73,29 +114,7 @@ int cupolas_service_entitlements_check(cupolas_service_t *svc,
         return AIRY_SUCCESS;
     }
 
-    int allowed = 0;
-    if (strcmp(params->kind, "fs") == 0) {
-        allowed = cupolas_entitlements_check_fs(svc->entitlements, params->param1,
-                                                params->param2 ? params->param2 : "read");
-    } else if (strcmp(params->kind, "net") == 0) {
-        uint16_t port = params->param2 ? (uint16_t)strtoul(params->param2, NULL, 10) : 0;
-        allowed = cupolas_entitlements_check_net(svc->entitlements, params->param1, port, "tcp",
-                                                 "outbound");
-    } else if (strcmp(params->kind, "ipc") == 0) {
-        allowed = cupolas_entitlements_check_ipc(svc->entitlements, params->param1,
-                                                 params->param2 ? params->param2 : "call");
-    } else if (strcmp(params->kind, "syscall") == 0) {
-        allowed = cupolas_entitlements_check_syscall(svc->entitlements, params->param1);
-    } else if (strcmp(params->kind, "capability") == 0) {
-        allowed = cupolas_entitlements_check_capability(svc->entitlements, params->param1);
-    } else if (strcmp(params->kind, "vault") == 0) {
-        allowed = cupolas_entitlements_check_vault(svc->entitlements, params->param1,
-                                                   params->param2 ? params->param2 : "read");
-    } else {
-        out->allowed = 0;
-        out->err = AIRY_ERR_INVALID_PARAM;
-        return AIRY_ERR_INVALID_PARAM;
-    }
+    int allowed = entl_eval(svc->entitlements, kind_id, params);
 
     out->allowed = (allowed > 0) ? 1 : 0;
     out->err = 0;
