@@ -27,8 +27,87 @@
 #include <openssl/sha.h>
 
 static atomic_int g_initialized = 0;
+static atomic_int g_anchor_mtx_inited = 0;
+static airy_mtx_t g_anchor_mtx;
+static int g_anchor_locked;
+static char g_anchor_path[512];
+static unsigned char g_anchor_digest[EVP_MAX_MD_SIZE];
+static unsigned int g_anchor_digest_len;
 
 #define ENT_FILE_LIMIT (1024u * 1024u)
+
+static void ent_anchor_guard(void)
+{
+    int expected = 0;
+    if (atomic_compare_exchange_strong_explicit(&g_anchor_mtx_inited, &expected, 1,
+                                                memory_order_seq_cst, memory_order_seq_cst))
+        airy_mtx_init(&g_anchor_mtx);
+}
+
+/* key_id 仅允许安全字符，杜绝路径穿越到目录外读取任意 PEM。 */
+static int ent_safe_key_id(const char *id)
+{
+    if (!id || !id[0] || strlen(id) > 128 || strstr(id, ".."))
+        return 0;
+    for (const char *p = id; *p; p++) {
+        char c = *p;
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!ok)
+            return 0;
+    }
+    return 1;
+}
+
+#ifndef _WIN32
+#include <sys/stat.h>
+/* 信任锚与密钥文件必须为绝对路径的普通文件（非符号链接），且不可被
+ * 组/其他用户写入；目录同理。 */
+static int ent_path_safe(const char *path, int want_dir)
+{
+    if (!path || path[0] != '/')
+        return 0;
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return 0;
+    if (want_dir ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode))
+        return 0;
+    return (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+#else
+static int ent_path_safe(const char *path, int want_dir)
+{
+    (void)want_dir;
+    return path && path[0] != '\0';
+}
+#endif
+
+/* 信任锚摘要锁定：同一进程生命周期内首次使用的锚文件路径与摘要被固定，
+ * 后续验签必须命中同一锚且内容未被替换，避免运行期换锚自签。 */
+static int ent_anchor_locked_ok(const char *path, const char *pem, size_t pem_len)
+{
+    unsigned char d[EVP_MAX_MD_SIZE];
+    unsigned int dlen = 0;
+    if (EVP_Digest(pem, pem_len, d, &dlen, EVP_sha256(), NULL) != 1 || dlen == 0)
+        return 0;
+    ent_anchor_guard();
+    airy_mtx_lock(&g_anchor_mtx);
+    int ok = 0;
+    if (!g_anchor_locked) {
+        if (strlen(path) < sizeof(g_anchor_path)) {
+            snprintf(g_anchor_path, sizeof(g_anchor_path), "%s", path);
+            AIRY_MEMCPY(g_anchor_digest, d, dlen);
+            g_anchor_digest_len = dlen;
+            g_anchor_locked = 1;
+            ok = 1;
+        }
+    } else if (strcmp(g_anchor_path, path) == 0 && g_anchor_digest_len == dlen &&
+               memcmp(g_anchor_digest, d, dlen) == 0) {
+        ok = 1;
+    }
+    airy_mtx_unlock(&g_anchor_mtx);
+    return ok;
+}
 
 /* 行首 key 匹配（允许前导/键后空白），命中返回 ':' 之后的值起点。 */
 static const char *ent_value_of(const char *line, size_t len, const char *key)
@@ -165,34 +244,48 @@ static int ent_b64_decode(const char *text, char **out, size_t *out_len)
     return CUPOLAS_ENT_OK;
 }
 
-/* 信任锚解析：key_id 指定密钥文件优先，否则用配置的单信任锚。 */
+/* 信任锚解析：key_id 指定密钥文件优先，否则用配置的单信任锚。
+ * 均需通过来源校验（绝对路径、普通文件/目录、不可被他人写入）。 */
 static char *ent_key_path(const cupolas_entitlements_t *ent)
 {
     const char *dir = getenv("AIRY_ENTITLEMENTS_KEY_DIR");
     if (dir && dir[0] && ent->key_id && ent->key_id[0]) {
+        if (!ent_safe_key_id(ent->key_id) || !ent_path_safe(dir, 1))
+            return NULL;
         size_t len = strlen(dir) + strlen(ent->key_id) + sizeof("/.pem");
         char *path = (char *)AIRY_MALLOC(len);
         if (!path)
             return NULL;
         snprintf(path, len, "%s/%s.pem", dir, ent->key_id);
+        if (!ent_path_safe(path, 0)) {
+            AIRY_FREE(path);
+            return NULL;
+        }
         return path;
     }
     const char *anchor = getenv("AIRY_ENTITLEMENTS_TRUST_ANCHOR");
-    if (anchor && anchor[0])
+    if (anchor && anchor[0] && ent_path_safe(anchor, 0))
         return AIRY_STRDUP(anchor);
     return NULL;
 }
 
-/* 吊销清单：可选文件，按空白/逗号分隔 key_id；不可读不阻断验签。 */
+/* 吊销清单：按空白/逗号分隔 key_id。配置了清单但路径不安全或不可读时
+ * 按 fail-closed 视为已吊销，不再跳过检查。 */
 static int ent_revoked(const char *key_id)
 {
     const char *path = getenv("AIRY_ENTITLEMENTS_REVOKED");
-    if (!path || !path[0] || !key_id || !key_id[0])
+    if (!path || !path[0])
         return 0;
+    if (!ent_path_safe(path, 0))
+        return 1;
 
     char *text = ent_read_text(path);
     if (!text)
+        return 1;
+    if (!key_id || !key_id[0]) {
+        AIRY_FREE(text);
         return 0;
+    }
 
     int revoked = 0;
     char *save = NULL;
@@ -230,11 +323,13 @@ int cupolas_ent_autoverify(cupolas_entitlements_t *entitlements, const char *sig
         return CUPOLAS_ENT_SIGNATURE_INVALID;
     }
     char *pem = ent_read_text(key_path);
-    AIRY_FREE(key_path);
-    if (!pem) {
+    if (!pem || !ent_anchor_locked_ok(key_path, pem, strlen(pem))) {
+        AIRY_FREE(pem);
+        AIRY_FREE(key_path);
         AIRY_FREE(sig);
         return CUPOLAS_ENT_SIGNATURE_INVALID;
     }
+    AIRY_FREE(key_path);
 
     AIRY_FREE(entitlements->signature);
     entitlements->signature = sig;
@@ -263,6 +358,14 @@ void cupolas_entitlements_cleanup(void)
 
     EVP_cleanup();
     ERR_free_strings();
+
+    if (atomic_load_explicit(&g_anchor_mtx_inited, memory_order_acquire)) {
+        airy_mtx_lock(&g_anchor_mtx);
+        g_anchor_locked = 0;
+        g_anchor_path[0] = '\0';
+        g_anchor_digest_len = 0;
+        airy_mtx_unlock(&g_anchor_mtx);
+    }
 
     atomic_store_explicit(&g_initialized, 0, memory_order_seq_cst);
 }

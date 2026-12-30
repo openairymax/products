@@ -322,7 +322,13 @@ int cupolas_entitlements_get_info(cupolas_entitlements_t *entitlements,
         return CUPOLAS_ENT_INVALID;
 
     *info = entitlements->info;
+    info->is_verified = entitlements->is_verified;
     return CUPOLAS_ENT_OK;
+}
+
+int cupolas_entitlements_is_verified(cupolas_entitlements_t *entitlements)
+{
+    return entitlements_verified_valid(entitlements);
 }
 
 const char *cupolas_entitlements_get_agent_id(cupolas_entitlements_t *entitlements)

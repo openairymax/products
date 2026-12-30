@@ -120,6 +120,8 @@ typedef struct {
 
     char **allowed_capabilities;
     size_t cap_count;
+
+    int is_verified; /**< 运行时验签结论（由 get_info 填充，非解析字段） */
 } cupolas_entitlements_info_t;
 
 /**
@@ -337,6 +339,12 @@ int cupolas_entitlements_check_resource(cupolas_entitlements_t *entitlements,
  */
 int cupolas_entitlements_get_info(cupolas_entitlements_t *entitlements,
                                   cupolas_entitlements_info_t *info);
+
+/**
+ * @brief 授权书是否已通过验签且处于有效期内（fail-closed 判据）
+ * @return 1 有效，0 未验签/已过期
+ */
+int cupolas_entitlements_is_verified(cupolas_entitlements_t *entitlements);
 
 /**
  * @brief Get Agent ID

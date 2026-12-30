@@ -65,6 +65,14 @@ int cupolas_service_entitlements_check(cupolas_service_t *svc,
         return AIRY_SUCCESS;
     }
 
+    /* 验签结论在此显式消费：未通过验签或已过期的授权书不进入仲裁。 */
+    if (!cupolas_entitlements_is_verified(svc->entitlements)) {
+        out->allowed = 0;
+        out->err = AIRY_ERR_PERMISSION_DENIED;
+        SVC_LOG_WARN("cupolas.entitlements_check: unverified or expired entitlements -> denied");
+        return AIRY_SUCCESS;
+    }
+
     int allowed = 0;
     if (strcmp(params->kind, "fs") == 0) {
         allowed = cupolas_entitlements_check_fs(svc->entitlements, params->param1,

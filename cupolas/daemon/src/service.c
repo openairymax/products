@@ -90,6 +90,15 @@ int cupolas_service_check_permission(cupolas_service_t *svc,
 
     atomic_fetch_add_64(&svc->permission_checks, 1, memory_order_relaxed);
 
+    /* 已装载授权书时以验签结论为前置门禁：未验签/过期的授权书一律拒绝，
+     * 防止仅装载而未验签的内容影响权限裁决。 */
+    if (svc->entitlements && !cupolas_entitlements_is_verified(svc->entitlements)) {
+        out->allowed = 0;
+        out->err = 0;
+        SVC_LOG_WARN("cupolas.check_permission: unverified/expired entitlements -> denied");
+        return AIRY_SUCCESS;
+    }
+
     /* M2-S2 PDP overlay（0.1.9 §3.2）：已激活的动态策略命中即权威
      * （含显式 DENY，deny-wins）；未命中回退基础 ACL（下面原链路）。
      * 空运行集跳过评估：未加载动态策略时行为与既往完全一致（零回归）。 */
