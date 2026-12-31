@@ -11,7 +11,9 @@
 
 #include "cupolas_entitlements_internal.h"
 
+#include "audit/audit.h"
 #include "cupolas_error.h"
+#include "cupolas_internal.h"
 #include "airy_memory.h"
 #include "atomic_compat.h"
 
@@ -300,18 +302,31 @@ static int ent_revoked(const char *key_id)
     return revoked;
 }
 
+/* 授权验签拒绝必须留审计痕迹，且不得记录签名内容本身。 */
+static void ent_audit_reject(const char *detail)
+{
+    if (!g_cupolas.audit)
+        return;
+    audit_logger_log(g_cupolas.audit, AUDIT_EVENT_PERMISSION, "cupolas",
+                     "entitlement_verify", "signature", detail, -1);
+}
+
 int cupolas_ent_autoverify(cupolas_entitlements_t *entitlements, const char *signature_b64)
 {
     if (!entitlements)
         return CUPOLAS_ENT_INVALID;
-    if (!signature_b64 || !signature_b64[0])
+    if (!signature_b64 || !signature_b64[0]) {
+        ent_audit_reject("empty signature");
         return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
 
     char *sig = NULL;
     size_t sig_len = 0;
     int rc = ent_b64_decode(signature_b64, &sig, &sig_len);
-    if (rc != CUPOLAS_ENT_OK)
+    if (rc != CUPOLAS_ENT_OK) {
+        ent_audit_reject("malformed signature");
         return rc;
+    }
 
     if (ent_revoked(entitlements->key_id)) {
         AIRY_FREE(sig);
