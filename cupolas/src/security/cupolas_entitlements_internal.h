@@ -47,7 +47,7 @@ char *cupolas_ent_field(const char *content, const char *key);
 /**
  * @brief 载入时的签名自校验：解析 signature（base64），解析信任锚并验签。
  *
- * 无 signature 字段时返回 CUPOLAS_ENT_OK（未签名，仲裁仍会拒绝）；
+ * 无 signature 字段或空签名返回 CUPOLAS_ENT_SIGNATURE_INVALID（fail-closed）；
  * 有签名但无信任锚、key 被吊销或验签失败时返回错误，调用方须释放对象。
  *
  * @param entitlements 已完成内容解析的授权书

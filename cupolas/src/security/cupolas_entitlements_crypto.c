@@ -303,8 +303,10 @@ int cupolas_ent_autoverify(cupolas_entitlements_t *entitlements, const char *sig
 {
     if (!entitlements)
         return CUPOLAS_ENT_INVALID;
-    if (!signature_b64 || !signature_b64[0])
-        return CUPOLAS_ENT_OK;
+    if (!signature_b64 || !signature_b64[0]) {
+        fprintf(stderr, "[cupolas] empty entitlement signature rejected (fail-closed)\n");
+        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    }
 
     char *sig = NULL;
     size_t sig_len = 0;

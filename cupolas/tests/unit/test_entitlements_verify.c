@@ -327,16 +327,16 @@ TEST(test_revoked_key_rejected)
     cupolas_entitlements_cleanup();
 }
 
-TEST(test_unsigned_entitlements_load_unverified)
+TEST(test_unsigned_entitlements_rejected)
 {
     clear_env();
     cupolas_entitlements_init();
 
     cupolas_entitlements_t *ent = NULL;
     int rc = cupolas_entitlements_load_string(k_base, &ent);
-    ASSERT(rc == CUPOLAS_ENT_OK, "unsigned entitlements should still load");
-    ASSERT(ent->is_verified == 0, "unsigned entitlements must stay unverified");
-    cupolas_entitlements_free(ent);
+    ASSERT(rc == CUPOLAS_ENT_SIGNATURE_INVALID,
+           "unsigned entitlements must be rejected fail-closed");
+    ASSERT(ent == NULL, "rejected entitlements must not be returned");
 
     clear_env();
     cupolas_entitlements_cleanup();
@@ -350,7 +350,7 @@ static void run_all_tests(void)
     RUN_TEST(test_tampered_entitlements_rejected);
     RUN_TEST(test_missing_trust_anchor_rejected);
     RUN_TEST(test_revoked_key_rejected);
-    RUN_TEST(test_unsigned_entitlements_load_unverified);
+    RUN_TEST(test_unsigned_entitlements_rejected);
 
     printf("\n=== Test Summary ===\n");
     printf("Total:  %d\n", tests_run);
