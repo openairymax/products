@@ -211,6 +211,20 @@ static char *signed_content(EVP_PKEY *pkey)
     return out;
 }
 
+
+static char *with_signature(const char *content, const char *sig)
+{
+    const char *at = strstr(content, "signature:");
+    if (!at)
+        return NULL;
+    size_t head = (size_t)(at - content);
+    size_t len = head + strlen("signature: ") + strlen(sig) + 2;
+    char *out = (char *)malloc(len);
+    if (out)
+        snprintf(out, len, "%.*ssignature: %s\n", (int)head, content, sig);
+    return out;
+}
+
 static void clear_env(void)
 {
     clr_env("AIRY_ENTITLEMENTS_TRUST_ANCHOR");
@@ -351,6 +365,44 @@ TEST(test_unsigned_entitlements_rejected)
     cupolas_entitlements_cleanup();
 }
 
+
+TEST(test_malformed_base64_signature_rejected)
+{
+    clear_env();
+    cupolas_entitlements_init();
+
+    EVP_PKEY *pkey = gen_key();
+    ASSERT(pkey != NULL, "RSA key generation should succeed");
+    char *pub = key_to_pem(pkey, false);
+    char *content = signed_content(pkey);
+    char pub_path[512];
+    ASSERT(pub != NULL && content != NULL, "signing prerequisites should be available");
+    ASSERT(make_tmp(pub_path, sizeof(pub_path), pub) == 0, "public key file should be writable");
+    set_env("AIRY_ENTITLEMENTS_TRUST_ANCHOR", pub_path);
+
+    const char *bad[] = {"", "A", "AA", "====", "A===", "AA=A", "A=A=",
+                         "AAAA====", "!!!!", "////"};
+    int bad_seen = 0;
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char *malformed = with_signature(content, bad[i]);
+        ASSERT(malformed != NULL, "malformed content should build");
+        cupolas_entitlements_t *ent = NULL;
+        int rc = cupolas_entitlements_load_string(malformed, &ent);
+        if (rc != CUPOLAS_ENT_SIGNATURE_INVALID || ent != NULL)
+            bad_seen++;
+        cupolas_entitlements_free(ent);
+        free(malformed);
+    }
+    ASSERT(bad_seen == 0, "malformed base64 signature must be rejected without crash");
+
+    unlink(pub_path);
+    free(content);
+    free(pub);
+    EVP_PKEY_free(pkey);
+    clear_env();
+    cupolas_entitlements_cleanup();
+}
+
 static void run_all_tests(void)
 {
     printf("\n=== Cupolas Entitlements Signature Tests ===\n\n");
@@ -360,6 +412,7 @@ static void run_all_tests(void)
     RUN_TEST(test_missing_trust_anchor_rejected);
     RUN_TEST(test_revoked_key_rejected);
     RUN_TEST(test_unsigned_entitlements_rejected);
+    RUN_TEST(test_malformed_base64_signature_rejected);
 
     printf("\n=== Test Summary ===\n");
     printf("Total:  %d\n", tests_run);

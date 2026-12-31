@@ -222,23 +222,24 @@ static char *ent_read_text(const char *path)
 /* 签名值以 base64 存储；解码失败按签名无效处理。 */
 static int ent_b64_decode(const char *text, char **out, size_t *out_len)
 {
+    if (!text || !out || !out_len) return CUPOLAS_ENT_SIGNATURE_INVALID;
     size_t in_len = strlen(text);
-    if (in_len == 0 || in_len % 4 != 0)
-        return CUPOLAS_ENT_SIGNATURE_INVALID;
+    if (in_len == 0 || in_len % 4 != 0) return CUPOLAS_ENT_SIGNATURE_INVALID;
+
+    size_t pad = 0;
+    while (pad < in_len && text[in_len - 1 - pad] == '=') pad++;
+    if (pad > 2 || pad == in_len) return CUPOLAS_ENT_SIGNATURE_INVALID;
 
     unsigned char *buf = (unsigned char *)AIRY_MALLOC(in_len / 4 * 3 + 1);
     if (!buf)
         return CUPOLAS_ENT_PARSE_ERROR;
 
     int n = EVP_DecodeBlock(buf, (const unsigned char *)text, (int)in_len);
-    if (n < 0) {
+    if (n < 0 || (size_t)n < pad) {
         AIRY_FREE(buf);
         return CUPOLAS_ENT_SIGNATURE_INVALID;
     }
-    while (in_len > 0 && text[in_len - 1] == '=') {
-        n--;
-        in_len--;
-    }
+    n -= (int)pad;
     *out = (char *)buf;
     *out_len = (size_t)n;
     return CUPOLAS_ENT_OK;
