@@ -176,8 +176,16 @@ static char *signed_content(EVP_PKEY *pkey)
     if (!priv)
         return NULL;
 
-    cupolas_entitlements_t *ent = NULL;
-    if (cupolas_entitlements_load_string(k_base, &ent) != CUPOLAS_ENT_OK) {
+    /* 未签名原文不能经 load_string() 载入（fail-closed），签名侧只需
+     * 原文载荷，直接构造仅携带 raw_content 的临时上下文。 */
+    cupolas_entitlements_t *ent = (cupolas_entitlements_t *)calloc(1, sizeof(*ent));
+    if (!ent) {
+        free(priv);
+        return NULL;
+    }
+    ent->raw_content = dup_n(k_base, strlen(k_base));
+    if (!ent->raw_content) {
+        free(ent);
         free(priv);
         return NULL;
     }
@@ -185,7 +193,8 @@ static char *signed_content(EVP_PKEY *pkey)
     unsigned char sig[512];
     size_t sig_len = sizeof(sig);
     int rc = cupolas_entitlements_sign(ent, priv, (char *)sig, &sig_len);
-    cupolas_entitlements_free(ent);
+    free(ent->raw_content);
+    free(ent);
     free(priv);
     if (rc != CUPOLAS_ENT_OK)
         return NULL;

@@ -255,9 +255,10 @@ static int t_svc_entl(void)
     cupolas_entitlements_load_result_t lr;
     rc = cupolas_service_entitlements_load(g_svc, &el, &lr);
     remove(path);
-    TEST_ASSERT(rc == AIRY_SUCCESS && lr.loaded == 1, "load");
+    /* 未签名授权书在载入点即被拒绝（fail-closed），不得进入服务上下文。 */
+    TEST_ASSERT(rc == AIRY_ERR_UNKNOWN && lr.loaded == 0, "unsigned load rejected");
 
-    /* 未验签的授权书一律不产生裁决效力（P1-20 fail-closed）。 */
+    /* 未载入授权书不产生裁决效力（P1-20 fail-closed）。 */
     ec.kind = "syscall";
     ec.param1 = "read";
     TEST_ASSERT(cupolas_service_entitlements_check(g_svc, &ec, &er) == AIRY_SUCCESS &&

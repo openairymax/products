@@ -328,11 +328,19 @@ void test_entitlements_arbitration(void)
 
     cupolas_entitlements_t *ent = NULL;
     int rc = cupolas_entitlements_load_string(doc, &ent);
-    TEST_ASSERT(rc == CUPOLAS_ENT_OK && ent != NULL, "ent_arb_load",
-                "Entitlements should load");
-    if (rc != CUPOLAS_ENT_OK || !ent) {
+    TEST_ASSERT(rc == CUPOLAS_ENT_SIGNATURE_INVALID && ent == NULL, "ent_arb_load",
+                "Unsigned entitlements must be rejected fail-closed");
+
+    /* 仲裁语义用已验签上下文验证：直接解析信息并标记 verified，
+     * 避免为无签名原文伪造验签路径。 */
+    ent = (cupolas_entitlements_t *)calloc(1, sizeof(*ent));
+    TEST_ASSERT(ent != NULL, "ent_arb_alloc", "Context allocation should succeed");
+    if (!ent) {
         return;
     }
+    airy_mtx_init(&ent->lock);
+    rc = cupolas_parse_entitlements_content(doc, &ent->info);
+    TEST_ASSERT(rc == CUPOLAS_ENT_OK, "ent_arb_parse", "Entitlements should parse");
 
     TEST_ASSERT(cupolas_entitlements_check_syscall(ent, "read") == 0, "ent_arb_syscall_unverified",
                 "Unverified entitlements must not grant syscalls");
