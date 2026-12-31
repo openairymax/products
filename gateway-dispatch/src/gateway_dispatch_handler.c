@@ -29,6 +29,8 @@
 
 #include "gateway_dispatch_cap_registry.h"
 
+#include "gateway_dispatch_reqshape.h"
+
 #include "gateway_service.h"
 
 #include "logging.h"
@@ -425,24 +427,12 @@ char *gateway_dispatch_protocol_entry(void *request, void *user_data)
      * preserve method/path; other transports (stdio/ws) pass the plain body.
      * Path is essential for OpenAI routing (/v1/embeddings has no "messages"
      * field in its body, so body-only detection would misclassify it). */
-    const char *method = "POST";
-    const char *path = NULL;
-    const char *body = (const char *)request;
-    /* HTTP transport passes gateway_http_request_t (first byte '1' of the
-     * "HTT1" magic); plain JSON bodies (stdio/ws) start with '{'/'['. Check
-     * the first byte before the 4-byte magic compare to avoid over-read on
-     * very short body strings. */
-    const unsigned char *req0 = (const unsigned char *)request;
-    if (req0[0] != '{' && req0[0] != '[') {
-        uint32_t magic = 0;
-        __builtin_memcpy(&magic, request, sizeof(uint32_t));
-        if (magic == GATEWAY_HTTP_REQUEST_MAGIC) {
-            const gateway_http_request_t *http_req = (const gateway_http_request_t *)request;
-            method = http_req->method ? http_req->method : "POST";
-            path = http_req->path;
-            body = http_req->body ? http_req->body : "";
-        }
-    }
+    gateway_dispatch_req_view_t req_view;
+    if (gateway_dispatch_req_shape(request, &req_view) != 0)
+        return gateway_dispatch_jsonrpc_error(-32600, "Invalid request", NULL);
+    const char *method = req_view.method;
+    const char *path = req_view.path;
+    const char *body = req_view.body;
 
     gw_proto_detect_result_t proto = gw_proto_detect(NULL, path, body);
 

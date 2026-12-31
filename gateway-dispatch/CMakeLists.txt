@@ -49,6 +49,7 @@ set(GDISPATCH_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_supactivate.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_tools.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_handler.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_reqshape.c
     # 统一能力注册表（cap_key 单一权威源）
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gateway_dispatch_cap_registry.c
     # PEP：裁定缓存（epoch 失效键），gateway 热路径
