@@ -31,7 +31,7 @@ int gateway_dispatch_req_shape(const void *request, gateway_dispatch_req_view_t 
 
     if (raw[0] != '{' && raw[0] != '[') {
         uint32_t magic = 0;
-        memcpy(&magic, request, sizeof(magic));
+        __builtin_memcpy(&magic, request, sizeof(magic));
         if (magic == GATEWAY_HTTP_REQUEST_MAGIC) {
             const gateway_http_request_t *http =
                 (const gateway_http_request_t *)request;
