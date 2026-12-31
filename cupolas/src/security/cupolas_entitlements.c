@@ -357,3 +357,18 @@ int cupolas_entitlements_check_validity(cupolas_entitlements_t *entitlements)
     return CUPOLAS_ENT_OK;
 }
 
+
+/* Unified pre-arbitration check (fail-closed): entitlements must have
+ * passed signature verification (is_verified==1) and still be within their
+ * validity period. Unverified/tampered/expired entitlements are always
+ * rejected -- signature validation and permission arbitration must not be
+ * decoupled, otherwise arbitration would proceed on tampered entitlements
+ * (a security flaw). */
+int entitlements_verified_valid(cupolas_entitlements_t *entitlements)
+{
+    if (!entitlements)
+        return 0;
+    if (!entitlements->is_verified)
+        return 0;
+    return cupolas_entitlements_check_validity(entitlements) == CUPOLAS_ENT_OK;
+}
