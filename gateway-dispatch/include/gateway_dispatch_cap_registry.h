@@ -110,6 +110,8 @@ const char *gateway_dispatch_cap_perm_for(const char *cap_key);
  */
 void gateway_dispatch_cap_emit(const char *cap_key, const char *status, const char *detail);
 
+int gateway_dispatch_audit_status(const char *resp, char *detail, size_t detail_sz);
+
 #ifdef __cplusplus
 }
 #endif

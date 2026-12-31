@@ -266,7 +266,7 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             cJSON_Delete(root);
             return resp;
         }
-        gateway_dispatch_cap_emit(cap->cap_key, "ok", NULL);
+        gateway_dispatch_cap_emit(cap->cap_key, "pending", NULL);
         switch (cap->kind) {
         case GATEWAY_DISPATCH_CAP_KIND_AGENT_RUN:
             /* manifest 在 agent_run kind 下登记 run/run_stream/cancel 三个
@@ -278,7 +278,6 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             } else if (strcmp(cap->method, "cancel") == 0) {
                 resp = gateway_dispatch_agent_cancel(root, ctx);
             } else {
-                gateway_dispatch_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
                 resp = gateway_dispatch_jsonrpc_error(-32601, "Method not carried over JSON-RPC",
                                      cJSON_GetObjectItem(root, "id"));
             }
@@ -292,7 +291,6 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             if (strcmp(cap->method, "submit") == 0) {
                 resp = gateway_dispatch_task_submit(root, ctx);
             } else {
-                gateway_dispatch_cap_emit(cap->cap_key, "deny", "not carried over JSON-RPC");
                 resp = gateway_dispatch_jsonrpc_error(-32601, "Method not carried over JSON-RPC",
                                      cJSON_GetObjectItem(root, "id"));
             }
@@ -304,7 +302,6 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             if (strcmp(cap->method, "list_models") == 0) {
                 resp = gateway_dispatch_llm_list_models(root, ctx);
             } else {
-                gateway_dispatch_cap_emit(cap->cap_key, "deny", "method not dispatched under kind");
                 resp = gateway_dispatch_jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
             }
             break;
@@ -326,6 +323,10 @@ char *gateway_dispatch_handle(void *request, void *user_data)
             resp = gateway_dispatch_jsonrpc_error(-32601, "Method not found", cJSON_GetObjectItem(root, "id"));
             break;
         }
+        char audit_detail[64];
+        int audit_ok = gateway_dispatch_audit_status(resp, audit_detail, sizeof(audit_detail));
+        gateway_dispatch_cap_emit(cap->cap_key, audit_ok ? "ok" : "fail",
+                                  audit_ok ? NULL : audit_detail);
     }
 
     cJSON_Delete(root);

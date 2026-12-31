@@ -23,6 +23,8 @@
 #include "gateway_hall_store.h"
 
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gateway_policy_gen.inc"
@@ -187,6 +189,23 @@ int gateway_dispatch_cap_ns_validate(void)
             return -1;
         }
     }
+    return 0;
+}
+
+int gateway_dispatch_audit_status(const char *resp, char *detail, size_t detail_sz)
+{
+    if (detail && detail_sz)
+        detail[0] = '\0';
+    if (!resp) {
+        if (detail && detail_sz)
+            snprintf(detail, detail_sz, "dispatch_failed");
+        return 0;
+    }
+    const char *ec = strstr(resp, "\"code\":");
+    if (!ec)
+        return 1;
+    if (detail && detail_sz)
+        snprintf(detail, detail_sz, "error_code=%d", atoi(ec + 7));
     return 0;
 }
 
