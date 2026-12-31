@@ -52,13 +52,25 @@
 
 /* ── file I/O helpers ─────────────────────────────────────────────── */
 
-static cJSON *hall_entry_find(cJSON *entries, const char *exec_id)
+static cJSON *hall_entry_find(cJSON *entries, const char *tenant, const char *exec_id)
 {
     for (cJSON *e = entries->child; e; e = e->next) {
         const cJSON *id = cJSON_GetObjectItem(e, "execution_id");
-        if (cJSON_IsString(id) && strcmp(id->valuestring, exec_id) == 0)
+        const cJSON *tn = cJSON_GetObjectItem(e, "tenant_id");
+        if (cJSON_IsString(id) && cJSON_IsString(tn) &&
+            strcmp(tn->valuestring, tenant) == 0 && strcmp(id->valuestring, exec_id) == 0)
             return e;
     }
+    return NULL;
+}
+
+static const char *hall_tenant(const cJSON *params)
+{
+    if (!params)
+        return NULL;
+    cJSON *t = cJSON_GetObjectItem(params, "tenant_id");
+    if (cJSON_IsString(t) && t->valuestring && *t->valuestring)
+        return t->valuestring;
     return NULL;
 }
 
@@ -78,13 +90,13 @@ static bool hall_board_is_task_category(const cJSON *cat)
  * hall 事件账本。同一 task_id 以最新 task_state 事件定终态（未出现终态即
  * running），run_result 仅作旧数据兼容。字段对齐 TUI 的 HallBoardEntry
  * 契约，不塞类型不匹配的数值 task_id。 */
-static void hall_board_fill(cJSON *entries)
+static void hall_board_fill(cJSON *entries, const char *tenant_filter)
 {
     char root[GW_HALL_PATH_MAX];
     hall_root(root, sizeof(root));
 
     gw_hall_evt_list_t evts = {0};
-    hall_walk(root, 0, NULL, NULL, NULL, &evts);
+    hall_walk(root, 0, tenant_filter, NULL, NULL, &evts);
     gw_hall_evt_sort(&evts);
 
     for (size_t i = 0; i < evts.count; i++) {
@@ -95,19 +107,23 @@ static void hall_board_fill(cJSON *entries)
          * content 都在顶层，没有 "file" 信封（replay/stream 同形态）。 */
         const cJSON *content = cJSON_GetObjectItem(e, "content");
         const cJSON *tid = cJSON_GetObjectItem(e, "task_id");
-        if (!cJSON_IsString(tid) || !tid->valuestring[0] ||
-            !hall_board_is_task_category(cJSON_GetObjectItem(e, "category"))) {
+        const cJSON *tn = cJSON_GetObjectItem(e, "tenant_id");
+        if (!cJSON_IsString(tid) || !tid->valuestring[0] || !cJSON_IsString(tn) ||
+            !tn->valuestring[0] ||
+            !hall_board_is_task_category(cJSON_GetObjectItem(e, "category")) ||
+            (tenant_filter && strcmp(tn->valuestring, tenant_filter) != 0)) {
             cJSON_Delete(e);
             continue;
         }
 
-        cJSON *ent = hall_entry_find(entries, tid->valuestring);
+        cJSON *ent = hall_entry_find(entries, tn->valuestring, tid->valuestring);
         if (!ent) {
             ent = cJSON_CreateObject();
             if (!ent) {
                 cJSON_Delete(e);
                 break;
             }
+            cJSON_AddStringToObject(ent, "tenant_id", tn->valuestring);
             cJSON_AddStringToObject(ent, "execution_id", tid->valuestring);
             cJSON_AddStringToObject(ent, "workflow_name", "agent.run");
             cJSON_AddStringToObject(ent, "state", "running");
@@ -167,7 +183,7 @@ static void hall_board_fill(cJSON *entries)
     gw_hall_evt_free_all(&evts);
 }
 
-static char *hall_board(const gateway_dispatch_ctx_t *ctx, const cJSON *id)
+static char *hall_board(const gateway_dispatch_ctx_t *ctx, const cJSON *params, const cJSON *id)
 {
     cJSON *result = cJSON_CreateObject();
     cJSON *entries = cJSON_CreateArray();
@@ -176,7 +192,7 @@ static char *hall_board(const gateway_dispatch_ctx_t *ctx, const cJSON *id)
 
     /* C-18：看板与 replay 同源，只从 hall 事件账本派生，不再读取已退役
      * 进程内大厅留下的 work_hall_state.json（无写入方，避免第二事实源）。 */
-    hall_board_fill(entries);
+    hall_board_fill(entries, hall_tenant(params));
 
     /* Live agent roster from agent_d (best effort; failure -> empty list) */
     cJSON *agents = cJSON_CreateArray();
@@ -216,8 +232,9 @@ static char *hall_tasks(const cJSON *params, const cJSON *id)
 {
     char root[GW_HALL_PATH_MAX];
     hall_root(root, sizeof(root));
+    const char *tenant_filter = hall_tenant(params);
 
-    /* task map: task_id -> {tenant, latest_ts, event_count} */
+    /* task map: (tenant, task_id) -> {latest_ts, event_count} */
     typedef struct {
         char task[128];
         char tenant[64];
@@ -233,6 +250,8 @@ static char *hall_tasks(const cJSON *params, const cJSON *id)
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
             if (ent->d_name[0] == '.')
+                continue;
+            if (tenant_filter && strcmp(ent->d_name, tenant_filter) != 0)
                 continue;
             char tdir[GW_HALL_PATH_MAX];
             snprintf(tdir, sizeof(tdir), "%s/%s", root, ent->d_name);
@@ -268,7 +287,8 @@ static char *hall_tasks(const cJSON *params, const cJSON *id)
                         /* find or create the task entry */
                         size_t idx = nt;
                         for (size_t i = 0; i < nt; i++) {
-                            if (strcmp(tasks[i].task, tent->d_name) == 0) {
+                            if (strcmp(tasks[i].task, tent->d_name) == 0 &&
+                                strcmp(tasks[i].tenant, ent->d_name) == 0) {
                                 idx = i;
                                 break;
                             }
@@ -352,6 +372,7 @@ static char *hall_replay(const cJSON *params, const cJSON *id)
 {
     const char *task_id = NULL;
     const char *category = NULL;
+    const char *tenant_id = hall_tenant(params);
     if (params) {
         cJSON *t = cJSON_GetObjectItem(params, "task_id");
         if (cJSON_IsString(t) && t->valuestring && *t->valuestring)
@@ -368,7 +389,7 @@ static char *hall_replay(const cJSON *params, const cJSON *id)
     hall_root(root, sizeof(root));
 
     gw_hall_evt_list_t evts = {0};
-    hall_walk(root, 0, NULL, task_id, category, &evts);
+    hall_walk(root, 0, tenant_id, task_id, category, &evts);
     gw_hall_evt_sort(&evts);
 
     cJSON *arr = cJSON_CreateArray();
@@ -405,7 +426,7 @@ static char *hall_stream(const cJSON *params, const cJSON *id)
     hall_root(root, sizeof(root));
 
     gw_hall_evt_list_t evts = {0};
-    hall_walk(root, 0, NULL, NULL, NULL, &evts);
+    hall_walk(root, 0, hall_tenant(params), NULL, NULL, &evts);
     gw_hall_evt_sort(&evts);
 
     size_t take = evts.count < limit ? evts.count : limit;
@@ -439,7 +460,7 @@ char *gateway_dispatch_hall_call(cJSON *root, gateway_dispatch_ctx_t *ctx)
         return gateway_dispatch_jsonrpc_error(-32600, "Invalid Request", id);
 
     if (strcmp(method->valuestring, "hall.board") == 0)
-        return hall_board(ctx, id);
+        return hall_board(ctx, params, id);
     if (strcmp(method->valuestring, "hall.tasks") == 0)
         return hall_tasks(params, id);
     if (strcmp(method->valuestring, "hall.replay") == 0)
