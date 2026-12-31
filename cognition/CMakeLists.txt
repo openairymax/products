@@ -33,13 +33,9 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
             "standalone build requires agentrt commons: AGENTRT_ROOT=${AGENTRT_ROOT} invalid (pass -DAGENTRT_ROOT=<agentrt> or set env AGENTRT_ROOT)")
     endif()
 
-    # 版本 SSoT：承接 agentrt/VERSION（缺失/非法大声失败，镜像根 DT-13 形态）
-    file(STRINGS "${AGENTRT_ROOT}/VERSION" AIRY_VERSION_RAW LIMIT_COUNT 1)
-    string(STRIP "${AIRY_VERSION_RAW}" AIRY_VERSION_RAW)
-    if(NOT AIRY_VERSION_RAW MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
-        message(FATAL_ERROR "版本 SSoT 非法：VERSION 内容 '${AIRY_VERSION_RAW}' 不符合 X.Y.Z")
-    endif()
-    string(REGEX REPLACE "([0-9.]+).*" "\\1" AIRY_VERSION_NUM "${AIRY_VERSION_RAW}")
+    # 版本 SSoT：经 agentrt/cmake/version.cmake 解析伞仓 VERSION（缺失/非法大声失败）
+    include("${AGENTRT_ROOT}/cmake/version.cmake")
+    airy_load_ver()
     project(AgentOS-Cognition VERSION ${AIRY_VERSION_NUM} LANGUAGES C)
 
     # 源码区内严禁构建：in-source 与构建树嵌于源码树内均 FATAL
