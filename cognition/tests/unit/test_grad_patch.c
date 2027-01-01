@@ -18,6 +18,7 @@
  */
 
 #include "test_grad_internal.h"
+#include "grad_coord.h"
 
 /* 固定 8 节点计划：A→B→C→D 与 E→F→G→H 两条独立链。
  * 闭包上界 min(8, ceil(8/2)) = 4，可覆盖"恰好等于上界"的边界。 */
