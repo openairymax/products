@@ -180,6 +180,15 @@ AIRY_API airy_err_t airy_language_policy_stats(airy_language_policy_t *lp, char 
 AIRY_API airy_err_t airy_lang_detect(const char *text, airy_lang_t *out_lang, double *out_conf);
 
 /**
+ * @brief 脚本归一化语言漂移判定。
+ * @param text 输出文本（BORROW）
+ * @param expected 期望语言
+ * @param out_ratio 输出实际占比（可为 NULL）
+ * @return 0 未漂移；1 漂移；AIRY_EINVAL 空输入
+ */
+AIRY_API int airy_lang_detect_drift(const char *text, airy_lang_t expected, double *out_ratio);
+
+/**
  * @brief 任务分类（关键词表：代码/数学/文化/政策/QA）。
  * @param text 输入文本（BORROW）
  * @param out_task 输出任务类型（可为 NULL）
