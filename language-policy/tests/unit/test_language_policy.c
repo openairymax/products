@@ -58,6 +58,19 @@ static void test_detect_language(void)
     CHECK(airy_lang_detect("ab", &lang, &conf) == AIRY_EOK &&
               lang == AIRY_LANG_UNKNOWN,
           "detect too short unknown", "<3 字符应返回 unknown");
+    lang = AIRY_LANG_ZH;
+    conf = 1.0;
+    CHECK(airy_lang_detect("", &lang, &conf) == AIRY_EINVAL &&
+              lang == AIRY_LANG_UNKNOWN && conf == 0.0,
+          "detect empty unknown", "空文本应置 unknown");
+    double ratio = 0.0;
+    CHECK(airy_lang_detect_drift("这是纯中文输出内容", AIRY_LANG_ZH, &ratio) == 0 &&
+              ratio > 0.9,
+          "drift pure zh", "纯中文不应误报漂移");
+    CHECK(airy_lang_detect_drift("This is mostly English output", AIRY_LANG_ZH, &ratio) == 1,
+          "drift mixed zh", "真混排应触发中文漂移");
+    CHECK(airy_lang_detect_drift("这是纯中文输出内容", AIRY_LANG_EN, &ratio) == 1,
+          "drift en", "英文期望下中文应触发漂移");
 }
 
 static void test_classify_task(void)

@@ -51,7 +51,21 @@ AIRY_LANG_GLOSSARY(GL_SHRINK)
 #undef GL_SHRINK
 #undef AIRY_LANG_GLOSSARY
 
-#define AIRY_LANG_DRIFT_THRESHOLD 0.60
+#define AIRY_LANG_DRIFT_ZH 0.50
+#define AIRY_LANG_DRIFT_LATIN 0.60
+
+static double lang_script_ratio(const char *text, int want_zh)
+{
+    size_t ch = airy_lang_chinese_count(text);
+    size_t latin = 0;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+        if ((*p & 0x80) == 0 && isalpha(*p))
+            latin++;
+    double total = (double)ch + (double)latin;
+    if (total <= 0.0)
+        return 0.0;
+    return want_zh ? (double)ch / total : (double)latin / total;
+}
 
 /** 解析 <thinking>/<answer> 标签；无标签时全文为 answer。 */
 static void parse_tags(const char *raw, char **out_thinking, char **out_answer)
@@ -164,17 +178,16 @@ int airy_lang_detect_drift(const char *text, airy_lang_t expected, double *out_r
     if (!text || !text[0])
         return 1;
 
-    size_t len = strlen(text);
     if (expected == AIRY_LANG_ZH) {
-        double ratio = (double)airy_lang_chinese_count(text) / (double)len;
+        double ratio = lang_script_ratio(text, 1);
         if (out_ratio)
             *out_ratio = ratio;
-        return ratio < AIRY_LANG_DRIFT_THRESHOLD;
+        return ratio < AIRY_LANG_DRIFT_ZH;
     }
-    double ratio = (double)airy_lang_ascii_count(text) / (double)len;
+    double ratio = lang_script_ratio(text, 0);
     if (out_ratio)
         *out_ratio = ratio;
-    return ratio < AIRY_LANG_DRIFT_THRESHOLD;
+    return ratio < AIRY_LANG_DRIFT_LATIN;
 }
 
 airy_err_t airy_language_policy_post_process(airy_language_policy_t *lp, const char *text,

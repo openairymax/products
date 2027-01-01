@@ -206,8 +206,13 @@ airy_err_t airy_lang_detect(const char *text, airy_lang_t *out_lang, double *out
     airy_lang_t lang = AIRY_LANG_UNKNOWN;
     double conf = 0.0;
 
-    if (!text || !text[0])
+    if (!text || !text[0]) {
+        if (out_lang)
+            *out_lang = AIRY_LANG_UNKNOWN;
+        if (out_conf)
+            *out_conf = 0.0;
         return AIRY_EINVAL;
+    }
 
     size_t len = strlen(text);
     if (len < 3) {
@@ -219,20 +224,22 @@ airy_err_t airy_lang_detect(const char *text, airy_lang_t *out_lang, double *out
         conf = 0.6;
     } else {
         size_t ascii_n = airy_lang_ascii_count(text);
+        size_t ch = airy_lang_chinese_count(text);
         double ascii_ratio = (double)ascii_n / (double)len;
-        if (ascii_ratio > 0.85) {
+        if (ch == 0) {
+            lang = ascii_n > 0 ? AIRY_LANG_EN : AIRY_LANG_UNKNOWN;
+            conf = ascii_n > 0 ? (ascii_ratio > 0.85 ? 0.9 : 0.75) : 0.0;
+        } else if (ascii_ratio > 0.85) {
             lang = AIRY_LANG_EN;
             conf = 0.9;
         } else {
-            size_t ch = airy_lang_chinese_count(text);
-            double ch_ratio = (double)ch / (double)len;
-            if (ch_ratio > 0.30) {
-                lang = AIRY_LANG_ZH;
-                conf = ch_ratio > 0.5 ? 0.95 : 0.75;
-            } else {
-                /* 混合语言：中文占比 5%~30%，置信度打折 */
-                lang = AIRY_LANG_ZH;
-                conf = 0.55;
+            double script_total = (double)ch + (double)ascii_n;
+            double ch_ratio = script_total > 0 ? (double)ch / script_total : 0.0;
+            lang = AIRY_LANG_ZH;
+            conf = ch_ratio > 0.5 ? 0.95 : (ch_ratio > 0.1 ? 0.75 : 0.0);
+            if (conf < 0.5) {
+                lang = AIRY_LANG_UNKNOWN;
+                conf = 0.0;
             }
         }
     }
