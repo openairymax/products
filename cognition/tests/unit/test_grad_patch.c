@@ -461,6 +461,7 @@ void test_grad_plan_same_and_arb(void)
     grad_llm_ctx_t ctx;
     AIRY_MEMSET(&rep, 0, sizeof(rep));
     AIRY_MEMSET(&ctx, 0, sizeof(ctx));
+    grad_ctxb_resolve(&ctx.ctxb, 2000, 500);
     int over = 0;
     size_t omitted = 0;
     char *prompt = grad_arb_prompt(NULL, &rep, p, &ctx, &over, &omitted);
