@@ -30,6 +30,34 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct {
+    airy_grad_usage_t r[AIRY_GRAD_ROLE_COUNT];
+    uint32_t p, c, t, cached;
+} grad_use_t;
+
+static void use_collect(grad_use_t *u, const grad_llm_ctx_t *ctx)
+{
+    __builtin_memset(u, 0, sizeof(*u));
+    for (int r = 0; r < AIRY_GRAD_ROLE_COUNT; r++) {
+        u->r[r] = ctx->usage[r];
+        u->p += ctx->usage[r].prompt;
+        u->c += ctx->usage[r].completion;
+        u->t += ctx->usage[r].total;
+        u->cached += ctx->usage[r].cached;
+    }
+}
+
+static void use_commit(airy_grad_outcome_t *o, const grad_use_t *u, int ok)
+{
+    for (int r = 0; r < AIRY_GRAD_ROLE_COUNT; r++)
+        o->usage[r] = ok ? u->r[r] : (airy_grad_usage_t){0};
+    if (ok) {
+        o->prompt_tokens = u->p;
+        o->completion_tokens = u->c;
+        o->total_tokens = u->t;
+    }
+}
+
 airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *seed_plan,
                     airy_grad_outcome_t *out_outcome)
 {
@@ -157,10 +185,11 @@ airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *se
     if (grad_stats.degraded)
         out_outcome->degraded = 1;
 
-    /* E5（0.1.20）：stats.cached_tokens 聚合 = 分角色 cached 求和（与
-     * prompt/completion 同口径，事件流与 trace 共用单一来源）。 */
-    for (int r = 0; r < AIRY_GRAD_ROLE_COUNT; r++)
-        out_outcome->stats.cached_tokens += grad_ctx.usage[r].cached;
+    /* B7-23：token 先归集为本地诊断账，失败路径只落 trace/统计，不写
+     * outcome 计费字段；成功路径再统一入账一次。 */
+    grad_use_t u;
+    use_collect(&u, &grad_ctx);
+    out_outcome->stats.cached_tokens += u.cached;
 
     /* C7（0.1.20）：门禁状态机终态——run 出口是唯一裁决点（协调器不知
      * 降级检出与 fallback 结果）。取值优先级：硬失败 > 轻载 > B 违例 >
@@ -203,14 +232,8 @@ airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *se
         grad_err = AIRY_EFAIL;
     }
 
-    /* 0.1.20 B1-e：outcome 回填分角色 usage，聚合三字段 = 各角色求和
-     * （对账校验位：聚合与分角色必须自洽，成本复算二选一皆可）。 */
-    for (int r = 0; r < AIRY_GRAD_ROLE_COUNT; r++) {
-        out_outcome->usage[r] = grad_ctx.usage[r];
-        out_outcome->prompt_tokens += grad_ctx.usage[r].prompt;
-        out_outcome->completion_tokens += grad_ctx.usage[r].completion;
-        out_outcome->total_tokens += grad_ctx.usage[r].total;
-    }
+    /* B7-23：仅成功路径入账；失败/取消只保留 trace 与统计诊断计数。 */
+    use_commit(out_outcome, &u, grad_err == AIRY_SUCCESS);
 
     /* 2.1.1.6 修复：思考 token 保留——GRAD 各阶段 LLM 调用（模型 A 计划
      * 生成 / 模型 B 仲裁）的真实 token 消耗写入决策链 trace，与
@@ -224,17 +247,16 @@ airy_err_t grad_run(const airy_grad_launch_t *launch, const airy_task_plan_t *se
                  "\"stage\":%u,"
                  "\"a_prompt\":%u,\"a_completion\":%u,\"a_total\":%u,"
                  "\"b_prompt\":%u,\"b_completion\":%u,\"b_total\":%u}",
-                 out_outcome->prompt_tokens, out_outcome->completion_tokens,
-                 out_outcome->total_tokens, out_outcome->stats.cached_tokens,
+                 u.p, u.c, u.t, u.cached,
                  (unsigned long long)grad_stats.plan_digest,
                  (unsigned)out_outcome->stats.status,
                  (unsigned)out_outcome->stats.stage,
-                 out_outcome->usage[AIRY_GRAD_ROLE_A].prompt,
-                 out_outcome->usage[AIRY_GRAD_ROLE_A].completion,
-                 out_outcome->usage[AIRY_GRAD_ROLE_A].total,
-                 out_outcome->usage[AIRY_GRAD_ROLE_B].prompt,
-                 out_outcome->usage[AIRY_GRAD_ROLE_B].completion,
-                 out_outcome->usage[AIRY_GRAD_ROLE_B].total);
+                 u.r[AIRY_GRAD_ROLE_A].prompt,
+                 u.r[AIRY_GRAD_ROLE_A].completion,
+                 u.r[AIRY_GRAD_ROLE_A].total,
+                 u.r[AIRY_GRAD_ROLE_B].prompt,
+                 u.r[AIRY_GRAD_ROLE_B].completion,
+                 u.r[AIRY_GRAD_ROLE_B].total);
         grad_llm_trace_append(&grad_ctx, "token_usage", tok_trace);
     }
     grad_llm_trace_close(&grad_ctx);

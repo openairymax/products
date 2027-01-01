@@ -194,6 +194,8 @@ void test_run_conv(void)
     TEST_CHECK(oc.stats.rejections == 0, "zero rejections expected");
     TEST_CHECK(f.a_calls == 0, "model A must not be called");
     TEST_CHECK(f.b_calls == 1, "model B must arbitrate once");
+    TEST_CHECK(oc.total_tokens == 15 && oc.prompt_tokens == 10 && oc.completion_tokens == 5,
+               "successful run books usage exactly once");
     TEST_CHECK(oc.final_plan && oc.final_plan != seed, "final is a deep copy");
     if (oc.final_plan)
         free_plan(oc.final_plan);
@@ -236,6 +238,10 @@ void test_run_closed(void)
     TEST_CHECK(oc.stats.stopped == 1, "J-16 no-progress stop expected");
     TEST_CHECK(f.a_calls == 2, "skeleton + one regeneration");
     TEST_CHECK(f.b_calls == 0, "E-01 non-guard must not call B");
+    TEST_CHECK(oc.total_tokens == 0 && oc.prompt_tokens == 0 && oc.completion_tokens == 0,
+               "failed run must not book usage");
+    TEST_CHECK(oc.usage[AIRY_GRAD_ROLE_A].total == 0 && oc.usage[AIRY_GRAD_ROLE_B].total == 0,
+               "failed run clears per-role usage");
     TEST_PASS("无增益停止申报 fail_closed");
 }
 
