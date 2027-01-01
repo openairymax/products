@@ -537,11 +537,11 @@ void test_c9_roots(void)
     const char *J =
         "{\"nodes\":["
         "{\"id\":\"A\",\"goal\":\"a\",\"role\":\"retrieve\",\"depends\":[],"
-        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
+        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts_a\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
         "{\"id\":\"B\",\"goal\":\"b\",\"role\":\"retrieve\",\"depends\":[],"
-        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
+        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts_b\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
         "{\"id\":\"C\",\"goal\":\"c\",\"role\":\"retrieve\",\"depends\":[],"
-        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts\"],\"cost_time_ms\":10,\"kind\":\"report\"}]}";
+        "\"inputs\":[\"lit:seed\"],\"outputs\":[\"facts_c\"],\"cost_time_ms\":10,\"kind\":\"report\"}]}";
     airy_task_plan_t *plan = NULL;
     airy_err_t err = grad_parse_plan_json_ex(J, "grad_plan", &plan, NULL);
     if (err != AIRY_SUCCESS || !plan || plan->task_plan_entry_count != 3 ||
