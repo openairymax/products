@@ -71,6 +71,7 @@ static void node_free(airy_task_node_t *n)
     AIRY_FREE(n->task_node_handler_name);
     AIRY_FREE(n->task_node_goal);
     AIRY_FREE(n->task_node_agent_role);
+    AIRY_FREE(n->task_node_params);
     strarr_free(n->task_node_depends_on, n->task_node_depends_count);
     strarr_free(n->task_node_inputs, n->task_node_inputs_count);
     strarr_free(n->task_node_outputs, n->task_node_outputs_count);
@@ -104,6 +105,10 @@ static airy_task_node_t *node_clone(const airy_task_node_t *src)
         n->task_node_agent_role = AIRY_STRDUP(src->task_node_agent_role);
         n->task_node_role_len = n->task_node_agent_role ? strlen(n->task_node_agent_role) : 0;
         ok = n->task_node_agent_role != NULL;
+    }
+    if (ok && src->task_node_params) {
+        n->task_node_params = AIRY_STRDUP(src->task_node_params);
+        ok = n->task_node_params != NULL;
     }
     if (ok && src->task_node_depends_count) {
         size_t dc = src->task_node_depends_count;
@@ -153,6 +158,8 @@ static airy_task_node_t *node_clone(const airy_task_node_t *src)
     n->task_node_cost_time_ms = src->task_node_cost_time_ms;
     n->task_node_cost_mem_mb = src->task_node_cost_mem_mb;
     n->task_node_invariant_guard = src->task_node_invariant_guard;
+    n->task_node_kind = src->task_node_kind;
+    n->task_node_failed = src->task_node_failed;
     return n;
 }
 
@@ -178,6 +185,9 @@ static int node_equal(const airy_task_node_t *a, const airy_task_node_t *b)
            str_eq(a->task_node_handler_name, b->task_node_handler_name) &&
            str_eq(a->task_node_goal, b->task_node_goal) &&
            str_eq(a->task_node_agent_role, b->task_node_agent_role) &&
+           str_eq(a->task_node_params, b->task_node_params) &&
+           a->task_node_kind == b->task_node_kind &&
+           a->task_node_failed == b->task_node_failed &&
            a->task_node_timeout_ms == b->task_node_timeout_ms &&
            a->task_node_priority == b->task_node_priority &&
            a->task_node_cost_time_ms == b->task_node_cost_time_ms &&

@@ -340,6 +340,9 @@ void test_plan_merge_scope(void)
     /* scope 内替换：B 的 goal/outputs 变更被接受，frozen 节点原样保留 */
     airy_task_plan_t *sub = mk_sub1("B", "patched step", "b.new", "A");
     TEST_CHECK(sub != NULL, "sub alloc failed");
+    sub->task_plan_nodes[0]->task_node_kind = AIRY_TASK_NODE_VERIFY;
+    sub->task_plan_nodes[0]->task_node_params = AIRY_STRDUP("{\"nested\":{\"k\":1}}");
+    TEST_CHECK(sub->task_plan_nodes[0]->task_node_params != NULL, "params dup failed");
     airy_err_t err = grad_plan_merge(p, sub, scope_b, 1, &m);
     TEST_CHECK(err == AIRY_SUCCESS && m != NULL, "merge failed");
     TEST_CHECK(m->task_plan_node_count == 8, "merge must keep node count");
@@ -348,6 +351,11 @@ void test_plan_merge_scope(void)
                "in-scope node not replaced");
     TEST_CHECK(b->task_node_outputs_count == 1 && strcmp(b->task_node_outputs[0], "b.new") == 0,
                "in-scope outputs not replaced");
+    TEST_CHECK(b->task_node_kind == AIRY_TASK_NODE_VERIFY, "clone dropped task_node_kind");
+    TEST_CHECK(b->task_node_params != NULL &&
+                   strcmp(b->task_node_params, "{\"nested\":{\"k\":1}}") == 0 &&
+                   b->task_node_params != sub->task_plan_nodes[0]->task_node_params,
+               "clone must deep-copy task_node_params");
     const airy_task_node_t *a = find_node(m, "A");
     TEST_CHECK(a != NULL && strcmp(a->task_node_outputs[0], "a.out") == 0,
                "frozen node mutated");
@@ -369,6 +377,8 @@ void test_plan_merge_scope(void)
     /* frozen 篡改：C 不在 scope 内被改 → STATE_ERROR（本轮作废） */
     airy_task_plan_t *sub2 = mk_sub1("C", "tampered", "c.out", "B");
     TEST_CHECK(sub2 != NULL, "sub2 alloc failed");
+    sub2->task_plan_nodes[0]->task_node_params = AIRY_STRDUP("{\"tampered\":true}");
+    TEST_CHECK(sub2->task_plan_nodes[0]->task_node_params != NULL, "params dup failed");
     m = NULL;
     err = grad_plan_merge(p, sub2, scope_b, 1, &m);
     TEST_CHECK(err == AIRY_ERR_STATE_ERROR && m == NULL, "frozen tamper must be STATE_ERROR");
@@ -398,6 +408,71 @@ void test_plan_merge_scope(void)
 
     free_plan(p);
     TEST_PASS("plan merge scope/frozen/entry semantics");
+}
+
+void test_grad_plan_same_and_arb(void)
+{
+    airy_task_plan_t *a = mk_chain8();
+    airy_task_plan_t *b = mk_chain8();
+    TEST_CHECK(a != NULL && b != NULL, "plan alloc failed");
+    TEST_CHECK(grad_plan_same(a, b), "identical plans must match");
+    airy_task_node_t *bn = b->task_plan_nodes[1];
+    bn->task_node_priority = 42;
+    TEST_CHECK(!grad_plan_same(a, b), "priority change must break equality");
+    bn->task_node_priority = 150;
+    bn->task_node_timeout_ms = 12345;
+    TEST_CHECK(!grad_plan_same(a, b), "timeout change must break equality");
+    bn->task_node_timeout_ms = 30000;
+    bn->task_node_kind = AIRY_TASK_NODE_VERIFY;
+    TEST_CHECK(!grad_plan_same(a, b), "kind change must break equality");
+    bn->task_node_kind = 0;
+    bn->task_node_params = AIRY_STRDUP("{\"p\":1}");
+    TEST_CHECK(bn->task_node_params != NULL, "params dup failed");
+    TEST_CHECK(!grad_plan_same(a, b), "params change must break equality");
+    AIRY_FREE(bn->task_node_params);
+    bn->task_node_params = NULL;
+    bn->task_node_handler_name = AIRY_STRDUP("h1");
+    TEST_CHECK(bn->task_node_handler_name != NULL, "handler dup failed");
+    TEST_CHECK(!grad_plan_same(a, b), "handler change must break equality");
+    AIRY_FREE(bn->task_node_handler_name);
+    bn->task_node_handler_name = NULL;
+    TEST_CHECK(grad_plan_same(a, b), "reset fields must restore equality");
+    free_plan(a);
+    free_plan(b);
+
+    /* prompt 方向：小 priority 值=高优先级，预算不足先丢弃数值最大者 */
+    airy_task_plan_t *p = (airy_task_plan_t *)AIRY_CALLOC(1, sizeof(*p));
+    TEST_CHECK(p != NULL, "big plan alloc failed");
+    p->task_plan_id = AIRY_STRDUP("big");
+    p->task_plan_nodes = (airy_task_node_t **)AIRY_CALLOC(40, sizeof(airy_task_node_t *));
+    TEST_CHECK(p->task_plan_id != NULL && p->task_plan_nodes != NULL, "big plan arrays failed");
+    char xgoal[121];
+    AIRY_MEMSET(xgoal, 'x', 120);
+    xgoal[120] = '\0';
+    for (int i = 0; i < 40; i++) {
+        char id[12];
+        snprintf(id, sizeof(id), "n%d", i);
+        airy_task_node_t *n = make_node(id, xgoal, "executor", NULL, 0, NULL, 0, 10, 0);
+        TEST_CHECK(n != NULL, "big node alloc failed");
+        n->task_node_priority = (i == 0) ? 1 : 255;
+        p->task_plan_nodes[p->task_plan_node_count++] = n;
+    }
+    airy_grad_report_t rep;
+    grad_llm_ctx_t ctx;
+    AIRY_MEMSET(&rep, 0, sizeof(rep));
+    AIRY_MEMSET(&ctx, 0, sizeof(ctx));
+    int over = 0;
+    size_t omitted = 0;
+    char *prompt = grad_arb_prompt(NULL, &rep, p, &ctx, &over, &omitted);
+    TEST_CHECK(prompt != NULL && over == 0, "prompt build failed");
+    TEST_CHECK(omitted > 0, "expected omitted summaries under budget");
+    TEST_CHECK(strstr(prompt, "smaller value = higher priority") != NULL,
+               "prompt direction text missing");
+    TEST_CHECK(strstr(prompt, "- n0 |") != NULL,
+               "highest-priority summary must survive budget cut");
+    AIRY_FREE(prompt);
+    free_plan(p);
+    TEST_PASS("plan equality fields and arbiter prompt priority direction");
 }
 
 /* ==================== 裁决写出往返（Gate 33） ==================== */

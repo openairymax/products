@@ -284,10 +284,11 @@ char *grad_arb_prompt(const airy_gccp_goal_t *goal, const airy_grad_report_t *re
         limit = base;
     }
 
-    /* 第 4 级：其余节点摘要，自最低 priority 起丢弃（同值按原序） */
+    /* 第 4 级：其余节点摘要，按数值升序（小值=高优先级）保留，
+     * 预算不足时自数值最大者（最低优先级）起丢弃。 */
     size_t shown = 0, omitted = 0;
     int full = 0;
-    for (int p = 255; p >= 0; p--) {
+    for (int p = 0; p <= 255; p++) {
         for (size_t i = 0; i < plan->task_plan_node_count; i++) {
             const airy_task_node_t *n = plan->task_plan_nodes[i];
             if (!n || nd_focus(n, report) || (int)n->task_node_priority != p)
@@ -326,8 +327,9 @@ char *grad_arb_prompt(const airy_gccp_goal_t *goal, const airy_grad_report_t *re
         out[0] = '\0';
 
         ab_add(&buf, core.p);
-        ab_put(&buf, "\nOther nodes (summary; %zu shown, %zu omitted, lowest priority "
-                     "dropped first):\n", shown, omitted);
+        ab_put(&buf, "\nOther nodes (summary; %zu shown, %zu omitted, highest numeric "
+                     "priority dropped first; smaller value = higher priority):\n",
+               shown, omitted);
         ab_add(&buf, sums.len ? sums.p : "(none)\n");
         ab_add(&buf, "\nInvariant-guard nodes (E-04 scope):\n");
         ab_add(&buf, guards.len ? guards.p : "none\n");

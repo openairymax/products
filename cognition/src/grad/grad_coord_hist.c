@@ -102,7 +102,13 @@ int grad_plan_same(const airy_task_plan_t *a, const airy_task_plan_t *b)
         const airy_task_node_t *y = grad_node_find(b, x->task_node_id);
         if (!y)
             return 0;
-        if (!grad_str_eq(x->task_node_goal, y->task_node_goal) ||
+        if (!grad_str_eq(x->task_node_handler_name, y->task_node_handler_name) ||
+            !grad_str_eq(x->task_node_params, y->task_node_params) ||
+            x->task_node_kind != y->task_node_kind ||
+            x->task_node_priority != y->task_node_priority ||
+            x->task_node_timeout_ms != y->task_node_timeout_ms ||
+            x->task_node_failed != y->task_node_failed ||
+            !grad_str_eq(x->task_node_goal, y->task_node_goal) ||
             !grad_str_eq(x->task_node_agent_role, y->task_node_agent_role))
             return 0;
         if (!grad_set_eq(x->task_node_depends_on, x->task_node_depends_count,

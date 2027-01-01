@@ -144,6 +144,7 @@ void test_patch_scope_bounds(void);
 void test_patch_build_incremental(void);
 void test_patch_full(void);
 void test_plan_merge_scope(void);
+void test_grad_plan_same_and_arb(void);
 
 /* GRAD 失败路径 B 定向仲裁域（test_grad_c13.c，0.1.20 C13 / §5.2b.11） */
 void test_c13_e04_calls(void);
