@@ -54,7 +54,7 @@ AIRY_LANG_GLOSSARY(GL_SHRINK)
 #define AIRY_LANG_DRIFT_ZH 0.50
 #define AIRY_LANG_DRIFT_LATIN 0.60
 
-static double lang_script_ratio(const char *text, int want_zh)
+static double script_ratio(const char *text, int want_zh)
 {
     size_t ch = airy_lang_chinese_count(text);
     size_t latin = 0;
@@ -179,12 +179,12 @@ int airy_lang_detect_drift(const char *text, airy_lang_t expected, double *out_r
         return 1;
 
     if (expected == AIRY_LANG_ZH) {
-        double ratio = lang_script_ratio(text, 1);
+        double ratio = script_ratio(text, 1);
         if (out_ratio)
             *out_ratio = ratio;
         return ratio < AIRY_LANG_DRIFT_ZH;
     }
-    double ratio = lang_script_ratio(text, 0);
+    double ratio = script_ratio(text, 0);
     if (out_ratio)
         *out_ratio = ratio;
     return ratio < AIRY_LANG_DRIFT_LATIN;
