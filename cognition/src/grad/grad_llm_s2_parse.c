@@ -284,17 +284,31 @@ static airy_err_t grad_parse_plan_impl(const char *json, const char *plan_id,
     }
 
     if (plan->task_plan_entry_count == 0) {
+        size_t roots = 0;
         for (size_t i = 0; i < plan->task_plan_node_count; i++) {
             airy_task_node_t *tn = plan->task_plan_nodes[i];
-            if (tn && tn->task_node_depends_count == 0) {
-                plan->task_plan_entry_points =
-                    (char **)AIRY_REALLOC(plan->task_plan_entry_points,
-                                          (plan->task_plan_entry_count + 1) * sizeof(char *));
-                if (plan->task_plan_entry_points) {
-                    plan->task_plan_entry_points[plan->task_plan_entry_count++] =
-                        tn->task_node_id ? AIRY_STRDUP(tn->task_node_id) : NULL;
+            if (tn && tn->task_node_depends_count == 0)
+                roots++;
+        }
+        if (roots > 0) {
+            char **grown = (char **)AIRY_REALLOC(
+                plan->task_plan_entry_points,
+                (plan->task_plan_entry_count + roots) * sizeof(char *));
+            if (!grown) {
+                cJSON_Delete(root);
+                airy_task_plan_free(plan);
+                grad_detail_set(detail, -1, "entry", "alloc");
+                return AIRY_ENOMEM;
+            }
+            plan->task_plan_entry_points = grown;
+            for (size_t i = 0; i < plan->task_plan_node_count; i++) {
+                airy_task_node_t *tn = plan->task_plan_nodes[i];
+                if (tn && tn->task_node_depends_count == 0 && tn->task_node_id) {
+                    plan->task_plan_entry_points[plan->task_plan_entry_count] =
+                        AIRY_STRDUP(tn->task_node_id);
+                    if (plan->task_plan_entry_points[plan->task_plan_entry_count])
+                        plan->task_plan_entry_count++;
                 }
-                break;
             }
         }
     }

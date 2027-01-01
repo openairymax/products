@@ -532,6 +532,30 @@ void test_c9_fence(void)
     TEST_PASS("c9 fence variants parsed");
 }
 
+void test_c9_roots(void)
+{
+    const char *J =
+        "{\"nodes\":["
+        "{\"id\":\"A\",\"goal\":\"a\",\"role\":\"retrieve\",\"depends\":[],"
+        "\"inputs\":[\"seed\"],\"outputs\":[\"a\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
+        "{\"id\":\"B\",\"goal\":\"b\",\"role\":\"retrieve\",\"depends\":[],"
+        "\"inputs\":[\"seed\"],\"outputs\":[\"b\"],\"cost_time_ms\":10,\"kind\":\"report\"},"
+        "{\"id\":\"C\",\"goal\":\"c\",\"role\":\"retrieve\",\"depends\":[],"
+        "\"inputs\":[\"seed\"],\"outputs\":[\"c\"],\"cost_time_ms\":10,\"kind\":\"report\"}]}";
+    airy_task_plan_t *plan = NULL;
+    airy_err_t err = grad_parse_plan_json_ex(J, "grad_plan", &plan, NULL);
+    if (err != AIRY_SUCCESS || !plan || plan->task_plan_entry_count != 3 ||
+        strcmp(plan->task_plan_entry_points[0], "A") != 0 ||
+        strcmp(plan->task_plan_entry_points[1], "B") != 0 ||
+        strcmp(plan->task_plan_entry_points[2], "C") != 0) {
+        TEST_FAIL("c9 roots", "not all roots filled");
+        if (plan) airy_task_plan_free(plan);
+        return;
+    }
+    airy_task_plan_free(plan);
+    TEST_PASS("all missing roots filled");
+}
+
 /* 判据：剥围栏可开关（默认开）；关掉后原文直送，围栏响应必然失败。
  * 该用例同时证明开关不是死代码。 */
 void test_c9_switch(void)

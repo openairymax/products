@@ -229,6 +229,7 @@ int main(void)
     RUN_TEST(test_grad_t4_stream);
     RUN_TEST(test_c9_samples);
     RUN_TEST(test_c9_fence);
+    RUN_TEST(test_c9_roots);
     RUN_TEST(test_c9_switch);
     RUN_TEST(test_c9_repeat);
     RUN_TEST(test_schema_valid_full);

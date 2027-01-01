@@ -117,6 +117,7 @@ void test_grad_t4_stream(void);
 /* 0.1.21 C-9 可解析性提升（test_grad_misc.c） */
 void test_c9_samples(void);
 void test_c9_fence(void);
+void test_c9_roots(void);
 void test_c9_switch(void);
 void test_c9_repeat(void);
 
