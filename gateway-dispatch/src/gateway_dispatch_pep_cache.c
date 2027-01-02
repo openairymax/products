@@ -96,7 +96,7 @@ static void unlock_pep(void)
     airy_mtx_unlock(&s_lock);
 }
 
-void gateway_dispatch_pep_invalidate(void)
+void pep_cache_purge(void)
 {
     if (!s_inited)
         gateway_dispatch_pep_init();
