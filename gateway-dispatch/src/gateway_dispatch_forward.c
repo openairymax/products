@@ -296,6 +296,8 @@ char *gateway_dispatch_tool_approval_call(cJSON *root, const gateway_dispatch_ct
     (void)ctx; /* 端点解析统一由 svc dispatch 钩子按命名空间完成 */
 
     if (strcmp(tool_method, "approve") == 0) {
+        if (!gw_local_is())
+            return gateway_dispatch_jsonrpc_error(-32603, "Permission denied", id);
         const cJSON *req_id = params ? cJSON_GetObjectItem(params, "request_id") : NULL;
         const cJSON *decision = params ? cJSON_GetObjectItem(params, "decision") : NULL;
         if (!cJSON_IsString(req_id) || !req_id->valuestring || !req_id->valuestring[0] ||
