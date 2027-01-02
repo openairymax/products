@@ -326,8 +326,8 @@ static void test_cupolas_execute_failure(void)
     char err[64] = {0};
     int exit_code = 0;
     char *argv[] = {(char *)"airymax-no-such-binary-0xdead", NULL};
-    int ret = cupolas_execute_command("airymax-no-such-binary-0xdead", argv, &exit_code, out,
-                                      sizeof(out), err, sizeof(err));
+    int ret = cupolas_execute_command("system", "airymax-no-such-binary-0xdead", argv,
+                                      &exit_code, out, sizeof(out), err, sizeof(err));
 
     if (ret == cupolas_OK) {
         assert(exit_code != 0);
@@ -351,14 +351,14 @@ static void test_cupolas_execute_gate(void)
     assert(cupolas_add_permission_rule("system", "command_execution", "workbench", 0,
                                        1000000) == 0);
     exit_code = 0;
-    assert(cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0) ==
+    assert(cupolas_execute_command("system", "true", argv, &exit_code, NULL, 0, NULL, 0) ==
            cupolas_ERR_PERMISSION_DENIED);
     assert(exit_code == -1);
     cupolas_cleanup();
 
     assert(cupolas_init_pep(NULL, NULL) == cupolas_OK);
     exit_code = 0;
-    assert(cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0) ==
+    assert(cupolas_execute_command("system", "true", argv, &exit_code, NULL, 0, NULL, 0) ==
            cupolas_ERR_PERMISSION_DENIED);
     assert(exit_code == -1);
     cupolas_cleanup();
@@ -376,7 +376,8 @@ static void *exec_long_sleep(void *arg)
 {
     exec_slot_t *slot = (exec_slot_t *)arg;
     char *argv[] = {(char *)"sleep", (char *)"2", NULL};
-    slot->ret = cupolas_execute_command("sleep", argv, &slot->exit_code, NULL, 0, NULL, 0);
+    slot->ret =
+        cupolas_execute_command("system", "sleep", argv, &slot->exit_code, NULL, 0, NULL, 0);
     return NULL;
 }
 
@@ -398,7 +399,7 @@ static void test_cupolas_execute_concurrent(void)
     int exit_code = 0;
     int ret = 0;
     for (int i = 0; i < 50; i++) {
-        ret = cupolas_execute_command("true", argv, &exit_code, NULL, 0, NULL, 0);
+        ret = cupolas_execute_command("system", "true", argv, &exit_code, NULL, 0, NULL, 0);
         if (ret == cupolas_ERROR_BUSY) {
             break;
         }

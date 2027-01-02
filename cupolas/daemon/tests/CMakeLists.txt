@@ -42,3 +42,31 @@ add_test(NAME cupolas_d_test_service COMMAND cupolas_d_test_service
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
 airy_print_ok("  [test] cupolas_d_test_service: cupolas_d service-level tests configured")
+
+add_executable(cupolas_d_test_rpc_auth
+    test_cupolas_rpc_auth.c
+    ../src/cupolas_rpc_auth.c
+)
+
+target_include_directories(cupolas_d_test_rpc_auth PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${COMMONS_DIR}/utils/error
+    ${COMMONS_DIR}/utils/types
+    ${CJSON_INCLUDE_DIRS}
+)
+
+target_link_libraries(cupolas_d_test_rpc_auth PRIVATE
+    airy_cupolas_service
+    Threads::Threads
+)
+
+if(NOT MSVC)
+    target_compile_options(cupolas_d_test_rpc_auth PRIVATE
+        -Wall -Wextra -g -Wno-unused-function
+    )
+endif()
+
+add_test(NAME cupolas_d_test_rpc_auth COMMAND cupolas_d_test_rpc_auth
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
+airy_print_ok("  [test] cupolas_d_test_rpc_auth: cupolas_d admin credential tests configured")

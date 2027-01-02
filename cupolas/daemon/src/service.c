@@ -198,6 +198,20 @@ int cupolas_service_execute_command(cupolas_service_t *svc,
         return AIRY_ERR_INVALID_PARAM;
     if (!params->command || !params->argv)
         return AIRY_ERR_INVALID_PARAM;
+    if (!params->actor || !params->actor[0])
+        return AIRY_ERR_PERMISSION_DENIED;
+
+    /* 管理面执行必须走完整策略链（授权书验签门禁 → dpolicy 权威 →
+     * 基础 ACL），主体取自凭据推导而非固定 system（B5-06）。 */
+    cupolas_check_permission_params_t cp = {.agent_id = params->actor,
+                                            .action = "command_execution",
+                                            .resource = "workbench"};
+    cupolas_check_permission_result_t cr = {0};
+    int prc = cupolas_service_check_permission(svc, &cp, &cr);
+    if (prc != AIRY_SUCCESS || cr.allowed != 1) {
+        SVC_LOG_WARN("cupolas.execute_command denied: actor=%s", params->actor);
+        return prc != AIRY_SUCCESS ? prc : AIRY_ERR_PERMISSION_DENIED;
+    }
 
     char *stdout_buf = AIRY_CALLOC(1, CUPOLAS_EXEC_OUTPUT_SIZE);
     char *stderr_buf = AIRY_CALLOC(1, CUPOLAS_EXEC_OUTPUT_SIZE);
@@ -208,9 +222,9 @@ int cupolas_service_execute_command(cupolas_service_t *svc,
     }
 
     int exit_code = -1;
-    int ret =
-        cupolas_execute_command(params->command, params->argv, &exit_code, stdout_buf,
-                                CUPOLAS_EXEC_OUTPUT_SIZE, stderr_buf, CUPOLAS_EXEC_OUTPUT_SIZE);
+    int ret = cupolas_execute_command(params->actor, params->command, params->argv, &exit_code,
+                                      stdout_buf, CUPOLAS_EXEC_OUTPUT_SIZE, stderr_buf,
+                                      CUPOLAS_EXEC_OUTPUT_SIZE);
     if (ret != CUPOLAS_OK) {
         AIRY_FREE(stdout_buf);
         AIRY_FREE(stderr_buf);
@@ -222,7 +236,8 @@ int cupolas_service_execute_command(cupolas_service_t *svc,
     out->stdout_buf = stdout_buf;
     out->stderr_buf = stderr_buf;
     out->err = 0;
-    SVC_LOG_INFO("cupolas.execute_command: cmd=%s exit_code=%d", params->command, exit_code);
+    SVC_LOG_INFO("cupolas.execute_command: actor=%s cmd=%s exit_code=%d", params->actor,
+                 params->command, exit_code);
     return AIRY_SUCCESS;
 }
 
@@ -245,9 +260,12 @@ int cupolas_service_add_rule(cupolas_service_t *svc, const cupolas_add_rule_para
         return AIRY_ERR_INVALID_PARAM;
     if (!params->resource)
         return AIRY_ERR_INVALID_PARAM;
+    if (!params->actor || !params->actor[0])
+        return AIRY_ERR_PERMISSION_DENIED;
 
     int ret = cupolas_add_permission_rule(params->agent_id, params->action, params->resource,
                                           params->allow, params->priority);
+    cup_audit_log(params->actor, "add_rule", params->resource, ret);
     if (ret != CUPOLAS_OK) {
         SVC_LOG_ERROR("cupolas.add_rule failed: resource=%s rc=%d", params->resource, ret);
         return ret;
@@ -255,18 +273,22 @@ int cupolas_service_add_rule(cupolas_service_t *svc, const cupolas_add_rule_para
 
     out->added = 1;
     out->err = 0;
-    SVC_LOG_INFO("cupolas.add_rule: agent=%s action=%s resource=%s allow=%d priority=%d",
-                 params->agent_id ? params->agent_id : "*", params->action ? params->action : "*",
-                 params->resource, params->allow, params->priority);
+    SVC_LOG_INFO("cupolas.add_rule: actor=%s agent=%s action=%s resource=%s allow=%d priority=%d",
+                 params->actor, params->agent_id ? params->agent_id : "*",
+                 params->action ? params->action : "*", params->resource, params->allow,
+                 params->priority);
     return AIRY_SUCCESS;
 }
 
-int cupolas_service_audit_flush(cupolas_service_t *svc)
+int cupolas_service_audit_flush(cupolas_service_t *svc, const char *actor)
 {
     if (!svc)
         return AIRY_ERR_INVALID_PARAM;
+    if (!actor || !actor[0])
+        return AIRY_ERR_PERMISSION_DENIED;
+    cup_audit_log(actor, "audit_flush", "audit", AIRY_SUCCESS);
     cupolas_flush_audit_log();
-    SVC_LOG_INFO("cupolas.audit_flush: audit log flushed");
+    SVC_LOG_INFO("cupolas.audit_flush: audit log flushed by %s", actor);
     return AIRY_SUCCESS;
 }
 

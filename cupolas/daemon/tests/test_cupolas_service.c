@@ -64,7 +64,7 @@ static cupolas_service_t *g_svc;
 static int t_svc_create(void)
 {
     TEST_ASSERT(g_svc != NULL, "service not created");
-    TEST_ASSERT(cupolas_service_audit_flush(g_svc) == AIRY_SUCCESS, "audit_flush");
+    TEST_ASSERT(cupolas_service_audit_flush(g_svc, "gateway") == AIRY_SUCCESS, "audit_flush");
     cupolas_service_destroy(NULL); /* 空销毁必须安全 */
     TEST_OK();
 }
@@ -95,7 +95,7 @@ static int t_svc_null_args(void)
 
 static int t_svc_perm(void)
 {
-    cupolas_add_rule_params_t add = {.agent_id = "tperm", .action = "read"};
+    cupolas_add_rule_params_t add = {.agent_id = "tperm", .action = "read", .actor = "gateway"};
     cupolas_add_rule_result_t ar;
     cupolas_check_permission_params_t chk = {.action = "read"};
     cupolas_check_permission_result_t cr;

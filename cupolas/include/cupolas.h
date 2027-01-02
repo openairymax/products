@@ -32,6 +32,7 @@
 #include <error.h>
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -168,6 +169,7 @@ int cupolas_sanitize_input(const char *input, char *output, size_t output_size);
 
 /**
  * @brief Execute command in isolated workbench
+ * @param[in] subject Caller subject derived from the verified credential
  * @param[in] command Command path (must not be NULL)
  * @param[in] argv Argument array (NULL-terminated, must not be NULL)
  * @param[out] exit_code Exit code output (may be NULL); set to -1 when the
@@ -181,9 +183,9 @@ int cupolas_sanitize_input(const char *input, char *output, size_t output_size);
  * @reentrant No
  * @ownership All input strings: caller retains; output buffers: caller owns
  */
-int cupolas_execute_command(const char *command, char *const argv[], int *exit_code,
-                            char *stdout_buf, size_t stdout_size, char *stderr_buf,
-                            size_t stderr_size);
+int cupolas_execute_command(const char *subject, const char *command, char *const argv[],
+                            int *exit_code, char *stdout_buf, size_t stdout_size,
+                            char *stderr_buf, size_t stderr_size);
 
 /* ============================================================================
  * Audit Logging
@@ -196,6 +198,21 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
  * @post All pending audit entries are written to storage
  */
 void cupolas_flush_audit_log(void);
+
+/**
+ * @brief Record a management-plane audit event with credential-derived actor
+ * @param[in] actor Caller subject (NULL recorded as "anonymous")
+ * @param[in] action Management action name
+ * @param[in] resource Target resource
+ * @param[in] result Outcome code
+ */
+void cup_audit_log(const char *actor, const char *action, const char *resource, int result);
+
+/**
+ * @brief Read audit logger counters
+ * @return 0 on success, negative when the audit logger is unavailable
+ */
+int cup_audit_stats(uint64_t *logged, uint64_t *failed);
 
 /* ============================================================================
  * iOS-Level Security Modules

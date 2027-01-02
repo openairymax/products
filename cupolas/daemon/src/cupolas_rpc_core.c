@@ -14,6 +14,8 @@
 #include "error.h"
 #include "cupolas_d_internal.h"
 
+#include "cupolas_rpc_auth.h"
+
 #include "daemon_main.h"
 #include "daemon_replies.h"
 #include "param_validator.h"
@@ -135,6 +137,7 @@ static void handle_sanitize(cJSON *params, int id, airy_sock_t client_fd)
 
 static void handle_execute_command(cJSON *params, int id, airy_sock_t client_fd)
 {
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
     if (!g_service) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Cupolas service not ready", id);
         return;
@@ -163,7 +166,9 @@ static void handle_execute_command(cJSON *params, int id, airy_sock_t client_fd)
             argv[i + 1] = item->valuestring;
     }
 
-    cupolas_execute_command_params_t req = {.command = command, .argv = argv};
+    cupolas_execute_command_params_t req = {.command = command,
+                                             .argv = argv,
+                                             .actor = cupauth_subject(params)};
     cupolas_execute_command_result_t res = {0};
 
     int ret = cupolas_service_execute_command(g_service, &req, &res);
@@ -184,6 +189,7 @@ static void handle_execute_command(cJSON *params, int id, airy_sock_t client_fd)
 
 static void handle_add_rule(cJSON *params, int id, airy_sock_t client_fd)
 {
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
     if (!g_service) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Cupolas service not ready", id);
         return;
@@ -209,7 +215,8 @@ static void handle_add_rule(cJSON *params, int id, airy_sock_t client_fd)
                                      .action = action,
                                      .resource = resource,
                                      .allow = allow,
-                                     .priority = priority};
+                                     .priority = priority,
+                                     .actor = cupauth_subject(params)};
     cupolas_add_rule_result_t res = {0};
 
     int ret = cupolas_service_add_rule(g_service, &req, &res);
@@ -225,12 +232,13 @@ static void handle_add_rule(cJSON *params, int id, airy_sock_t client_fd)
 
 static void handle_audit_flush(cJSON *params, int id, airy_sock_t client_fd)
 {
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
     if (!g_service) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Cupolas service not ready", id);
         return;
     }
 
-    int ret = cupolas_service_audit_flush(g_service);
+    int ret = cupolas_service_audit_flush(g_service, cupauth_subject(params));
     if (ret != AIRY_SUCCESS) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Audit flush failed", id);
         return;

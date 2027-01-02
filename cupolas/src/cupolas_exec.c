@@ -44,24 +44,24 @@ static workbench_t *dome_workbench(void)
 }
 
 /* 执行面出口：解锁、写失败码、审计，三点在所有失败路径上同源。 */
-static int exec_fail(audit_logger_t *audit, int *exit_code, const char *command, const char *why,
-                     audit_event_type_t event, int code)
+static int exec_fail(audit_logger_t *audit, const char *subject, int *exit_code,
+                     const char *command, const char *why, audit_event_type_t event, int code)
 {
     if (exit_code) {
         *exit_code = -1;
     }
     if (audit) {
-        audit_logger_log(audit, event, "system", "execute_command", command, why, code);
+        audit_logger_log(audit, event, subject, "execute_command", command, why, code);
     }
     airy_rwlock_unlock(&g_cupolas.exec_lock);
     return code;
 }
 
-int cupolas_execute_command(const char *command, char *const argv[], int *exit_code,
-                            char *stdout_buf, size_t stdout_size, char *stderr_buf,
-                            size_t stderr_size)
+int cupolas_execute_command(const char *subject, const char *command, char *const argv[],
+                            int *exit_code, char *stdout_buf, size_t stdout_size,
+                            char *stderr_buf, size_t stderr_size)
 {
-    if (!command || !argv) {
+    if (!subject || !subject[0] || !command || !argv) {
         CUPOLAS_LOG_ERROR("cupolas_execute_command: null parameter");
         return cupolas_ERR_INVALID_PARAM;
     }
@@ -96,13 +96,15 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
     airy_mtx_unlock(&g_cupolas.lock);
 
     /* 能力门：命令执行是特权操作，必须由本地策略引擎显式放行。
-     * 主体/动作/资源三元组与随包策略模板的 (system, command_execution,
-     * workbench) 授权对齐。PEP 模式不持有本地策略，也不提供绕过策略的
-     * 本地执行路径，无引擎或无规则一律拒绝（fail-closed）。 */
+     * 主体取自调用者凭据推导（B5-06），与随包策略模板的
+     * (gateway, command_execution, workbench) 授权对齐。PEP 模式不持有
+     * 本地策略，也不提供绕过策略的本地执行路径，无引擎或无规则一律
+     * 拒绝（fail-closed）。 */
     int gate =
-        perm ? permission_engine_check(perm, "system", "command_execution", "workbench", NULL) : 0;
+        perm ? permission_engine_check(perm, subject, "command_execution", "workbench", NULL) : 0;
     if (gate != 1) {
-        return exec_fail(audit, exit_code, command, "capability_gate", AUDIT_EVENT_PERMISSION,
+        return exec_fail(audit, subject, exit_code, command, "capability_gate",
+                         AUDIT_EVENT_PERMISSION,
                          gate < 0 ? gate : cupolas_ERR_PERMISSION_DENIED);
     }
 
@@ -111,7 +113,7 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
 
     guard_context_t guard_ctx = {.operation = "command_execution",
                                  .resource = "workbench",
-                                 .agent_id = "system",
+                                 .agent_id = subject,
                                  .session_id = NULL,
                                  .input_data = cmd_buffer,
                                  .input_size = strlen(cmd_buffer) + 1,
@@ -119,8 +121,8 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
                                  .timestamp = airy_time_ns()};
 
     if (dome_guard_deny(&guard_ctx)) {
-        return exec_fail(audit, exit_code, command, "guard_block", AUDIT_EVENT_WORKBENCH,
-                         cupolas_ERR_PERMISSION_DENIED);
+        return exec_fail(audit, subject, exit_code, command, "guard_block",
+                         AUDIT_EVENT_WORKBENCH, cupolas_ERR_PERMISSION_DENIED);
     }
 
     /* 结果零初始化：workbench_execute 在 spawn 失败时返回错误且不写
@@ -147,7 +149,7 @@ int cupolas_execute_command(const char *command, char *const argv[], int *exit_c
     workbench_result_free(&result);
 
     if (audit) {
-        audit_logger_log(audit, AUDIT_EVENT_WORKBENCH, "system", "execute_command", command, NULL,
+        audit_logger_log(audit, AUDIT_EVENT_WORKBENCH, subject, "execute_command", command, NULL,
                          ret);
     }
 

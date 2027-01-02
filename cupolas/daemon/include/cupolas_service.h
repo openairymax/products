@@ -58,6 +58,7 @@ typedef struct {
 typedef struct {
     const char *command;
     char **argv;
+    const char *actor; /* 调用者主体：由已验凭据推导（B5-06） */
 } cupolas_execute_command_params_t;
 
 
@@ -67,6 +68,7 @@ typedef struct {
     const char *resource;
     int allow;
     int priority;
+    const char *actor; /* 管理命令调用者主体：由已验凭据推导（B5-06） */
 } cupolas_add_rule_params_t;
 
 
@@ -253,9 +255,10 @@ int cupolas_service_add_rule(cupolas_service_t *svc, const cupolas_add_rule_para
 
 /**
  * @brief Flush audit logs (persist all pending audit records).
+ * @param[in] actor Caller subject derived from the verified credential
  * @return AIRY_SUCCESS on success
  */
-int cupolas_service_audit_flush(cupolas_service_t *svc);
+int cupolas_service_audit_flush(cupolas_service_t *svc, const char *actor);
 
 /**
  * @brief Get the service-stats JSON string (real stats: version/uptime/

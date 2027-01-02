@@ -9,6 +9,7 @@ set(CUPOLAS_D_SOURCES
     src/main.c
     src/svc.c
     src/cupolas_rpc_core.c
+    src/cupolas_rpc_auth.c
     src/cupolas_rpc_vault.c
     src/cupolas_rpc_net_entitlements.c
     src/cupolas_rpc_policy.c

@@ -225,3 +225,23 @@ void cupolas_flush_audit_log(void)
 
     airy_rwlock_unlock(&g_cupolas.exec_lock);
 }
+
+/* 管理面审计（B5-06）：主体来自调用者凭据推导，动作与结果逐条落账，
+ * 覆盖规则变更与审计刷新等管理命令。 */
+void cup_audit_log(const char *actor, const char *action, const char *resource, int result)
+{
+    if (!g_cupolas.audit) {
+        return;
+    }
+    audit_logger_log(g_cupolas.audit, AUDIT_EVENT_SYSTEM, actor ? actor : "anonymous", action,
+                     resource, NULL, result);
+}
+
+int cup_audit_stats(uint64_t *logged, uint64_t *failed)
+{
+    if (!g_cupolas.audit) {
+        return cupolas_ERR_STATE_ERROR;
+    }
+    audit_logger_stats(g_cupolas.audit, logged, failed);
+    return cupolas_OK;
+}
