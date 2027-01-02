@@ -25,6 +25,9 @@ extern "C" {
 
 void gateway_dispatch_pep_init(void);
 
+/* ACL 变更即推进 epoch 并清空缓存，保证吊销/授权下一次调用立即生效。 */
+void gateway_dispatch_pep_invalidate(void);
+
 /* 返回 0 = allow，非 0 = deny（fail-closed） */
 int gateway_dispatch_pep_check(const gateway_dispatch_ctx_t *ctx, const char *agent, const char *tool,
                  const char *action);

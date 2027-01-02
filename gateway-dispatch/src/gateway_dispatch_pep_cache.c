@@ -36,6 +36,7 @@
 #endif
 
 #define GATEWAY_DISPATCH_PEP_MAX 256
+#define GATEWAY_DISPATCH_PEP_TTL_MS 30000u
 #define GATEWAY_DISPATCH_PEP_RPC_TIMEOUT_MS 5000
 #define GATEWAY_DISPATCH_PEP_AGENT_LEN 64
 #define GATEWAY_DISPATCH_PEP_TOOL_LEN 64
@@ -49,6 +50,7 @@
 typedef struct {
     uint32_t hash;
     uint64_t epoch;
+    uint64_t expires_at;
     int allowed; /* 0=allow, -1=deny */
     int used;
     char agent[GATEWAY_DISPATCH_PEP_AGENT_LEN];
@@ -94,6 +96,18 @@ static void unlock_pep(void)
     airy_mtx_unlock(&s_lock);
 }
 
+void gateway_dispatch_pep_invalidate(void)
+{
+    if (!s_inited)
+        gateway_dispatch_pep_init();
+    if (!s_inited)
+        return;
+    lock_pep();
+    __builtin_memset(s_pep, 0, sizeof(s_pep));
+    s_epoch++;
+    unlock_pep();
+}
+
 void gateway_dispatch_pep_init(void)
 {
     if (s_inited)
@@ -114,9 +128,10 @@ static int fallback_acl(const char *agent, const char *tool, const char *action)
     return rc == 0 ? 0 : -1;
 }
 
-/* 锁内查找命中条目（epoch 一致），返回索引；未命中返回 -1 */
+/* 锁内查找命中条目（epoch 一致且未过 TTL），返回索引；未命中返回 -1 */
 static int lookup_locked(uint32_t h, const char *a, const char *t, const char *ac)
 {
+    uint64_t now = airy_time_wall_ms();
     for (size_t i = 0; i < GATEWAY_DISPATCH_PEP_MAX; i++) {
         const pep_entry_t *e = &s_pep[i];
         if (!e->used || e->hash != h)
@@ -126,6 +141,10 @@ static int lookup_locked(uint32_t h, const char *a, const char *t, const char *a
             continue;
         if (e->epoch != s_epoch)
             continue; /* epoch 过期条目视作 miss */
+        if (now >= e->expires_at) {
+            ((pep_entry_t *)e)->used = 0;
+            continue; /* TTL 到期强制重算 */
+        }
         return (int)i;
     }
     return -1;
@@ -142,6 +161,7 @@ static void store_locked(uint32_t h, const char *a, const char *t, const char *a
             __builtin_memset(e, 0, sizeof(*e));
             e->hash = h;
             e->epoch = s_epoch;
+            e->expires_at = airy_time_wall_ms() + GATEWAY_DISPATCH_PEP_TTL_MS;
             e->allowed = allowed;
             e->used = 1;
             AIRY_STRNCPY_TERM(e->agent, a, sizeof(e->agent));
@@ -155,6 +175,7 @@ static void store_locked(uint32_t h, const char *a, const char *t, const char *a
     pep_entry_t *e = &s_pep[0];
     e->hash = h;
     e->epoch = s_epoch;
+    e->expires_at = airy_time_wall_ms() + GATEWAY_DISPATCH_PEP_TTL_MS;
     e->allowed = allowed;
     e->used = 1;
     AIRY_STRNCPY_TERM(e->agent, a, sizeof(e->agent));
