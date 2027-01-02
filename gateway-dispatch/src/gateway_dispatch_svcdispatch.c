@@ -24,10 +24,12 @@
 
 #include "gateway_dispatch_policy.h"
 
+#include "daemon_rpc_auth.h"
 #include "syscalls.h"
 
 #include "logging.h"
 
+#include "airy_memory.h"
 #include "airy_time.h"
 
 #include <stddef.h>
@@ -93,6 +95,31 @@ static const char *wire(const gateway_dispatch_ns_pol_t *pol, const char *method
     return buf;
 }
 
+/* tool 命名空间转发的调用端点凭据（B4-12）：在 params 顶层附签名令牌，
+ * tool_d 仅对携带有效令牌的调用认可保留主体 external。签发/序列化失败返回
+ * NULL，调用方按原始 params 转发（daemon 侧将拒绝自报 external）。 */
+static char *gw_tool_signed(const char *params_json)
+{
+    char *tok = rpc_gw_make();
+    cJSON *p = params_json && params_json[0] ? cJSON_Parse(params_json) : NULL;
+    char *out;
+
+    if (!cJSON_IsObject(p)) {
+        cJSON_Delete(p);
+        p = cJSON_CreateObject();
+    }
+    if (!p || !tok) {
+        cJSON_Delete(p);
+        AIRY_FREE(tok);
+        return NULL;
+    }
+    cJSON_AddStringToObject(p, "_gw_tok", tok);
+    AIRY_FREE(tok);
+    out = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    return out;
+}
+
 /**
  * @brief 微核心服务派发钩子（airy_svc_dispatch_fn 实现）。
  * @return 0 成功（*out_result 为响应 JSON，调用方 AIRY_FREE）；
@@ -134,7 +161,11 @@ static int sys_svc_dispatch(const char *ns, const char *method, const char *para
         return -1;
     }
 
-    char *resp = gateway_dispatch_svc_call(sock, wire_method, params_json, (int)timeout_ms);
+    char *signed_params = strcmp(pol->ns, "tool") == 0 ? gw_tool_signed(params_json) : NULL;
+    char *resp = gateway_dispatch_svc_call(sock, wire_method,
+                                           signed_params ? signed_params : params_json,
+                                           (int)timeout_ms);
+    AIRY_FREE(signed_params);
     if (!resp) {
         AIRY_LOG_WARN("gateway svc_dispatch: service unreachable ns=%s method=%s sock=%s",
                       pol->ns, wire_method, sock);

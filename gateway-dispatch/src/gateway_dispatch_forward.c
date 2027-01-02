@@ -178,12 +178,26 @@ static int fwd_tool_exec_method(const char *method)
            strcmp(method, "submit") == 0;
 }
 
+/* 远端仅允许执行与只读查询；register/cancel/pending/approve 等管理面方法
+ * 一律拒绝（D-14：此前仅拦 approve+执行类，远端可注册任意工具）。 */
+static int fwd_tool_remote_method(const char *method)
+{
+    static const char *const k_ok[] = {"execute", "execute_tool", "submit",
+                                       "list", "list_tools", "get_tool"};
+
+    for (size_t i = 0; i < sizeof(k_ok) / sizeof(k_ok[0]); i++) {
+        if (strcmp(method, k_ok[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* 非本地对端不得以自报主体或自带风险豁免直接驱动工具执行：统一绑定
  * external 主体、剥离 allow_dangerous，并先经 PDP/PEP 裁定工具许可。 */
 static int fwd_tool_remote_guard(cJSON *params, const char *method,
                                  const gateway_dispatch_ctx_t *ctx)
 {
-    if (strcmp(method, "approve") == 0)
+    if (!fwd_tool_remote_method(method))
         return -1;
     if (!cJSON_IsObject(params))
         return fwd_tool_exec_method(method) ? -1 : 0;
