@@ -26,6 +26,7 @@
 #include "gateway_dispatch_policy.h"
 
 #include "daemon_rpc_auth.h"
+#include "gateway_auth.h"
 #include "syscalls.h"
 
 #include "logging.h"
@@ -102,12 +103,33 @@ static const char *wire(const gateway_dispatch_ns_pol_t *pol, const char *method
  * 凭据（claim 不等于任何管理能力位）。 */
 #define GW_CAP_CUPOLAS_BASE "cap:cupolas.call"
 
+static int gw_vault_method(const char *method)
+{
+    static const char *const k_vault[] = {"vault_store", "vault_retrieve", "vault_delete",
+                                          "vault_list", "vault_rotate"};
+
+    for (size_t i = 0; i < sizeof(k_vault) / sizeof(k_vault[0]); i++) {
+        if (strcmp(method, k_vault[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 static char *gw_cap_signed(const char *ns, const char *method, const char *params_json)
 {
     char key[96];
     char *tok = NULL;
     cJSON *p;
     char *out;
+    const char *cap = NULL;
+
+    p = params_json && params_json[0] ? cJSON_Parse(params_json) : NULL;
+    if (!cJSON_IsObject(p)) {
+        cJSON_Delete(p);
+        p = cJSON_CreateObject();
+    }
+    if (!p)
+        return NULL;
 
     if (strcmp(ns, "tool") == 0) {
         tok = rpc_gw_make();
@@ -116,18 +138,29 @@ static char *gw_cap_signed(const char *ns, const char *method, const char *param
         int n = snprintf(key, sizeof(key), "%s.%s", ns, method);
         if (n > 0 && (size_t)n < sizeof(key))
             perm = gateway_dispatch_cap_perm_for(key);
-        tok = rpc_gw_make_cap(perm ? perm : GW_CAP_CUPOLAS_BASE);
+        cap = perm ? perm : GW_CAP_CUPOLAS_BASE;
+        if (gw_vault_method(method)) {
+            const char *who;
+            if (!gw_local_is()) {
+                cJSON_DeleteItemFromObjectCaseSensitive(p, "agent_id");
+                cJSON_AddStringToObject(p, "agent_id", "external");
+                who = "external";
+            } else {
+                cJSON *aid = cJSON_GetObjectItem(p, "agent_id");
+                who = (cJSON_IsString(aid) && aid->valuestring && aid->valuestring[0])
+                          ? aid->valuestring
+                          : "gateway";
+            }
+            tok = rpc_gw_make_who(who, cap);
+        } else {
+            tok = rpc_gw_make_cap(cap);
+        }
     } else {
+        cJSON_Delete(p);
         return NULL;
     }
-    p = params_json && params_json[0] ? cJSON_Parse(params_json) : NULL;
-    if (!cJSON_IsObject(p)) {
+    if (!tok) {
         cJSON_Delete(p);
-        p = cJSON_CreateObject();
-    }
-    if (!p || !tok) {
-        cJSON_Delete(p);
-        AIRY_FREE(tok);
         return NULL;
     }
     cJSON_AddStringToObject(p, "_gw_tok", tok);

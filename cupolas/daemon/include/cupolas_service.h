@@ -105,7 +105,6 @@ typedef struct {
     int cred_type; /* cupolas_vault_cred_type_t */
     const uint8_t *data;
     size_t data_len;
-    const char *agent_id;
 } cupolas_vault_store_params_t;
 
 typedef struct {
@@ -115,7 +114,6 @@ typedef struct {
 
 typedef struct {
     const char *cred_id;
-    const char *agent_id;
 } cupolas_vault_retrieve_params_t;
 
 typedef struct {
@@ -126,7 +124,6 @@ typedef struct {
 
 typedef struct {
     const char *cred_id;
-    const char *agent_id;
 } cupolas_vault_delete_params_t;
 
 typedef struct {
@@ -274,19 +271,20 @@ void cupolas_execute_command_result_free(cupolas_execute_command_result_t *out);
 
 /* ==================== Credential-vault service methods ==================== */
 
-int cupolas_service_vault_store(cupolas_service_t *svc, const cupolas_vault_store_params_t *params,
+int cupolas_service_vault_store(cupolas_service_t *svc, const char *subject,
+                                const cupolas_vault_store_params_t *params,
                                 cupolas_vault_store_result_t *out);
-int cupolas_service_vault_retrieve(cupolas_service_t *svc,
+int cupolas_service_vault_retrieve(cupolas_service_t *svc, const char *subject,
                                    const cupolas_vault_retrieve_params_t *params,
                                    cupolas_vault_retrieve_result_t *out);
 void cupolas_vault_retrieve_result_free(cupolas_vault_retrieve_result_t *out);
-int cupolas_service_vault_delete(cupolas_service_t *svc,
+int cupolas_service_vault_delete(cupolas_service_t *svc, const char *subject,
                                  const cupolas_vault_delete_params_t *params,
                                  cupolas_vault_delete_result_t *out);
-int cupolas_service_vault_rotate(cupolas_service_t *svc,
+int cupolas_service_vault_rotate(cupolas_service_t *svc, const char *subject,
                                  const cupolas_vault_rotate_params_t *params,
                                  cupolas_vault_rotate_result_t *out);
-char *cupolas_service_vault_list_json(cupolas_service_t *svc, int cred_type);
+char *cupolas_service_vault_list_json(cupolas_service_t *svc, const char *subject, int cred_type);
 
 
 /* ==================== Network-rule service methods ==================== */

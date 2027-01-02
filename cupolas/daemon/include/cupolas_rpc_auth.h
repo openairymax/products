@@ -16,6 +16,8 @@
 
 #include "jsonrpc_helpers.h"
 
+#define CUPOLAS_SUBJECT_ANON "anonymous"
+
 /* 校验调用者凭据是否携带管理能力位。返回 1 通过，0 拒绝。 */
 int cupauth_admin(cJSON *params);
 

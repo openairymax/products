@@ -68,6 +68,18 @@ static int t_wrong_cap(void)
     cJSON_AddStringToObject(p, "_gw_tok", tok);
     AIRY_FREE(tok);
     TEST_ASSERT(cupauth_admin(p) == 0, "unscoped credential accepted");
+    TEST_ASSERT(strcmp(cupauth_subject(p), "anonymous") == 0,
+                "unscoped credential derived a subject");
+    cJSON_Delete(p);
+
+    p = cJSON_CreateObject();
+    tok = rpc_gw_make_cap("cap:cupolas.call");
+    TEST_ASSERT(p != NULL && tok != NULL, "base cap mint");
+    cJSON_AddStringToObject(p, "_gw_tok", tok);
+    AIRY_FREE(tok);
+    TEST_ASSERT(cupauth_admin(p) == 0, "base capability passed admin guard");
+    TEST_ASSERT(strcmp(cupauth_subject(p), "gateway") == 0,
+                "base capability did not authenticate caller");
     cJSON_Delete(p);
 
     p = cJSON_CreateObject();

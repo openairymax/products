@@ -12,7 +12,6 @@
 
 #define CUPOLAS_ADMIN_CAP "cap:cupolas.admin"
 #define CUPOLAS_SUBJECT_OK "gateway"
-#define CUPOLAS_SUBJECT_ANON "anonymous"
 
 static const char *gw_token(cJSON *params)
 {
@@ -37,5 +36,11 @@ int cupauth_admin(cJSON *params)
 
 const char *cupauth_subject(cJSON *params)
 {
-    return cupauth_admin(params) ? CUPOLAS_SUBJECT_OK : CUPOLAS_SUBJECT_ANON;
+    const char *tok = gw_token(params);
+    const char *who;
+
+    if (!tok || !rpc_gw_tok_ok(tok))
+        return CUPOLAS_SUBJECT_ANON;
+    who = rpc_gw_who(tok);
+    return (who && who[0]) ? who : CUPOLAS_SUBJECT_OK;
 }

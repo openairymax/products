@@ -84,7 +84,7 @@ static int t_svc_null_args(void)
                 AIRY_ERR_INVALID_PARAM, "sanitize");
     TEST_ASSERT(cupolas_service_add_rule(g_svc, NULL, &ar) ==
                 AIRY_ERR_INVALID_PARAM, "add_rule");
-    TEST_ASSERT(cupolas_service_vault_store(g_svc, NULL, &vr) ==
+    TEST_ASSERT(cupolas_service_vault_store(g_svc, "gateway", NULL, &vr) ==
                 AIRY_ERR_INVALID_PARAM, "vault_store");
     TEST_ASSERT(cupolas_service_entitlements_load(g_svc, NULL, &el) ==
                 AIRY_ERR_INVALID_PARAM, "entitlements_load");
@@ -190,35 +190,82 @@ static int t_svc_vault(void)
     const char *key = "svc_t_key";
 
     /* 防御跨运行残留：先删同名凭据（首次不存在，忽略结果） */
-    cupolas_vault_delete_params_t dp = {.cred_id = key, .agent_id = "tva"};
+    cupolas_vault_delete_params_t dp = {.cred_id = key};
     cupolas_vault_delete_result_t dr;
-    (void)cupolas_service_vault_delete(g_svc, &dp, &dr);
+    (void)cupolas_service_vault_delete(g_svc, "tva", &dp, &dr);
 
     cupolas_vault_store_params_t sp = {.cred_id = key,
                                        .cred_type = CUPOLAS_VAULT_CRED_TOKEN,
                                        .data = secret,
-                                       .data_len = sizeof(secret) - 1,
-                                       .agent_id = "tva"};
+                                       .data_len = sizeof(secret) - 1};
     cupolas_vault_store_result_t sr;
-    TEST_ASSERT(cupolas_service_vault_store(g_svc, &sp, &sr) == AIRY_SUCCESS &&
+    TEST_ASSERT(cupolas_service_vault_store(g_svc, "tva", &sp, &sr) == AIRY_SUCCESS &&
                 sr.stored == 1, "store");
 
-    cupolas_vault_retrieve_params_t rp = {.cred_id = key, .agent_id = "tva"};
+    cupolas_vault_retrieve_params_t rp = {.cred_id = key};
     cupolas_vault_retrieve_result_t rr;
-    TEST_ASSERT(cupolas_service_vault_retrieve(g_svc, &rp, &rr) == AIRY_SUCCESS,
+    TEST_ASSERT(cupolas_service_vault_retrieve(g_svc, "tva", &rp, &rr) == AIRY_SUCCESS,
                 "authorized retrieve");
     TEST_ASSERT(rr.data_len == sizeof(secret) - 1 &&
                 memcmp(rr.data, secret, sizeof(secret) - 1) == 0, "roundtrip mismatch");
     cupolas_vault_retrieve_result_free(&rr);
 
-    rp.agent_id = "other";
-    int rc = cupolas_service_vault_retrieve(g_svc, &rp, &rr);
+    int rc = cupolas_service_vault_retrieve(g_svc, "other", &rp, &rr);
     TEST_ASSERT(rc == AIRY_ERR_PERMISSION_DENIED && rr.data == NULL && rr.data_len == 0,
                 "unauthorized retrieve not denied");
     cupolas_vault_retrieve_result_free(&rr);
 
-    TEST_ASSERT(cupolas_service_vault_delete(g_svc, &dp, &dr) == AIRY_SUCCESS &&
+    TEST_ASSERT(cupolas_service_vault_delete(g_svc, "tva", &dp, &dr) == AIRY_SUCCESS &&
                 dr.deleted == 1, "delete");
+    TEST_OK();
+}
+
+static int t_vault_scope(void)
+{
+    static const uint8_t secret[] = "scope-secret";
+    const char *key = "b507_scope_key";
+
+    cupolas_vault_delete_params_t dp = {.cred_id = key};
+    cupolas_vault_delete_result_t dr;
+    (void)cupolas_service_vault_delete(g_svc, "agent-a", &dp, &dr);
+
+    cupolas_vault_store_params_t sp = {.cred_id = key,
+                                       .cred_type = CUPOLAS_VAULT_CRED_TOKEN,
+                                       .data = secret,
+                                       .data_len = sizeof(secret) - 1};
+    cupolas_vault_store_result_t sr;
+    TEST_ASSERT(cupolas_service_vault_store(g_svc, "agent-a", &sp, &sr) == AIRY_SUCCESS,
+                "A store");
+
+    cupolas_vault_retrieve_params_t rp = {.cred_id = key};
+    cupolas_vault_retrieve_result_t rr = {0};
+    int rc_cross = cupolas_service_vault_retrieve(g_svc, "agent-b", &rp, &rr);
+    cupolas_vault_retrieve_result_free(&rr);
+    rp.cred_id = "b507_missing_key";
+    rr = (cupolas_vault_retrieve_result_t){0};
+    int rc_miss = cupolas_service_vault_retrieve(g_svc, "agent-b", &rp, &rr);
+    cupolas_vault_retrieve_result_free(&rr);
+    TEST_ASSERT(rc_cross == AIRY_ERR_PERMISSION_DENIED && rc_cross == rc_miss,
+                "cross-subject retrieve leaks existence");
+
+    int del_cross = cupolas_service_vault_delete(g_svc, "agent-b", &dp, &dr);
+    dp.cred_id = "b507_missing_key";
+    int del_miss = cupolas_service_vault_delete(g_svc, "agent-b", &dp, &dr);
+    TEST_ASSERT(del_cross == AIRY_ERR_PERMISSION_DENIED && del_cross == del_miss,
+                "cross-subject delete leaks existence");
+
+    char *jb = cupolas_service_vault_list_json(g_svc, "agent-b", 0);
+    TEST_ASSERT(jb && !strstr(jb, key), "B listed A credential");
+    AIRY_FREE(jb);
+    char *ja = cupolas_service_vault_list_json(g_svc, "agent-a", 0);
+    TEST_ASSERT(ja && strstr(ja, key), "A cannot list own credential");
+    AIRY_FREE(ja);
+
+    dp.cred_id = key;
+    TEST_ASSERT(cupolas_service_vault_delete(g_svc, "agent-b", &dp, &dr) ==
+                AIRY_ERR_PERMISSION_DENIED, "B deleted A credential");
+    TEST_ASSERT(cupolas_service_vault_delete(g_svc, "agent-a", &dp, &dr) == AIRY_SUCCESS &&
+                dr.deleted == 1, "A delete own credential");
     TEST_OK();
 }
 
@@ -285,10 +332,9 @@ static int t_svc_state_err(void)
     cupolas_vault_store_params_t sp = {.cred_id = "post_shutdown",
                                        .cred_type = CUPOLAS_VAULT_CRED_TOKEN,
                                        .data = secret,
-                                       .data_len = sizeof(secret) - 1,
-                                       .agent_id = "tse"};
+                                       .data_len = sizeof(secret) - 1};
     cupolas_vault_store_result_t sr;
-    TEST_ASSERT(cupolas_service_vault_store(g_svc, &sp, &sr) == AIRY_ERR_STATE_ERROR,
+    TEST_ASSERT(cupolas_service_vault_store(g_svc, "tse", &sp, &sr) == AIRY_ERR_STATE_ERROR,
                 "post-shutdown store must be state-error");
     TEST_OK();
 }
@@ -353,6 +399,7 @@ int main(void)
         {"sanitize", t_svc_sanitize},
         {"stats", t_svc_stats},
         {"vault roundtrip", t_svc_vault},
+        {"vault subject scope", t_vault_scope},
         {"entitlements", t_svc_entl},
         {"post-shutdown state", t_svc_state_err},
     };

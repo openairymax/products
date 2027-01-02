@@ -12,6 +12,7 @@
 #include "airy_memory.h"
 #include "error.h"
 #include "cupolas_d_internal.h"
+#include "cupolas_rpc_auth.h"
 #include "cupolas_vault.h"
 
 #include "daemon_main.h"
@@ -115,9 +116,10 @@ static void handle_vault_store(cJSON *params, int id, airy_sock_t client_fd)
         return;
     }
 
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
+    const char *subject = cupauth_subject(params);
     const char *cred_id = get_string_field(params, "cred_id", NULL);
     const char *data_hex = get_string_field(params, "data", NULL);
-    const char *agent_id = get_string_field(params, "agent_id", NULL);
     int cred_type = get_int_field(params, "type", 0);
 
     if (!cred_id || !data_hex) {
@@ -136,11 +138,10 @@ static void handle_vault_store(cJSON *params, int id, airy_sock_t client_fd)
     cupolas_vault_store_params_t req = {.cred_id = cred_id,
                                         .cred_type = cred_type,
                                         .data = data,
-                                        .data_len = data_len,
-                                        .agent_id = agent_id};
+                                        .data_len = data_len};
     cupolas_vault_store_result_t res = {0};
 
-    int ret = cupolas_service_vault_store(g_service, &req, &res);
+    int ret = cupolas_service_vault_store(g_service, subject, &req, &res);
     AIRY_FREE(data);
     if (ret != AIRY_SUCCESS) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Vault store failed", id);
@@ -159,17 +160,21 @@ static void handle_vault_retrieve(cJSON *params, int id, airy_sock_t client_fd)
         return;
     }
 
+    const char *subject = cupauth_subject(params);
+    if (strcmp(subject, CUPOLAS_SUBJECT_ANON) == 0) {
+        JSONRPC_SEND_ERROR(client_fd, JSONRPC_AUTH_FAILED, "gateway credential required", id);
+        return;
+    }
     const char *cred_id = get_string_field(params, "cred_id", NULL);
-    const char *agent_id = get_string_field(params, "agent_id", NULL);
     if (!cred_id) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INVALID_PARAMS, "cred_id required", id);
         return;
     }
 
-    cupolas_vault_retrieve_params_t req = {.cred_id = cred_id, .agent_id = agent_id};
+    cupolas_vault_retrieve_params_t req = {.cred_id = cred_id};
     cupolas_vault_retrieve_result_t res = {0};
 
-    int ret = cupolas_service_vault_retrieve(g_service, &req, &res);
+    int ret = cupolas_service_vault_retrieve(g_service, subject, &req, &res);
     if (ret != AIRY_SUCCESS) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR,
                            "Vault retrieve failed (not found or access denied)", id);
@@ -199,17 +204,18 @@ static void handle_vault_delete(cJSON *params, int id, airy_sock_t client_fd)
         return;
     }
 
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
+    const char *subject = cupauth_subject(params);
     const char *cred_id = get_string_field(params, "cred_id", NULL);
-    const char *agent_id = get_string_field(params, "agent_id", NULL);
     if (!cred_id) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INVALID_PARAMS, "cred_id required", id);
         return;
     }
 
-    cupolas_vault_delete_params_t req = {.cred_id = cred_id, .agent_id = agent_id};
+    cupolas_vault_delete_params_t req = {.cred_id = cred_id};
     cupolas_vault_delete_result_t res = {0};
 
-    int ret = cupolas_service_vault_delete(g_service, &req, &res);
+    int ret = cupolas_service_vault_delete(g_service, subject, &req, &res);
     if (ret != AIRY_SUCCESS) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Vault delete failed", id);
         return;
@@ -227,8 +233,13 @@ static void handle_vault_list(cJSON *params, int id, airy_sock_t client_fd)
         return;
     }
 
+    const char *subject = cupauth_subject(params);
+    if (strcmp(subject, CUPOLAS_SUBJECT_ANON) == 0) {
+        JSONRPC_SEND_ERROR(client_fd, JSONRPC_AUTH_FAILED, "gateway credential required", id);
+        return;
+    }
     int cred_type = get_int_field(params, "type", 0);
-    char *list_json = cupolas_service_vault_list_json(g_service, cred_type);
+    char *list_json = cupolas_service_vault_list_json(g_service, subject, cred_type);
     if (!list_json) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INTERNAL_ERROR, "Vault list failed", id);
         return;
@@ -251,6 +262,8 @@ static void handle_vault_rotate(cJSON *params, int id, airy_sock_t client_fd)
         return;
     }
 
+    CUPOLAS_REQ_ADMIN(params, client_fd, id);
+    const char *subject = cupauth_subject(params);
     const char *cred_group = get_string_field(params, "cred_group", NULL);
     if (!cred_group) {
         JSONRPC_SEND_ERROR(client_fd, JSONRPC_INVALID_PARAMS, "cred_group required", id);
@@ -264,7 +277,7 @@ static void handle_vault_rotate(cJSON *params, int id, airy_sock_t client_fd)
     req.strategy = strategy;
 
     cupolas_vault_rotate_result_t res = {0};
-    int ret = cupolas_service_vault_rotate(g_service, &req, &res);
+    int ret = cupolas_service_vault_rotate(g_service, subject, &req, &res);
     if (ret != AIRY_SUCCESS) {
         JSONRPC_SEND_ERROR(client_fd,
                            ret == AIRY_ERR_INVALID_PARAM ? JSONRPC_INVALID_PARAMS :
