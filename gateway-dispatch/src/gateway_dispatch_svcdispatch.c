@@ -22,6 +22,7 @@
 
 #include "gateway_dispatch_internal.h"
 
+#include "gateway_dispatch_cap_registry.h"
 #include "gateway_dispatch_policy.h"
 
 #include "daemon_rpc_auth.h"
@@ -95,15 +96,31 @@ static const char *wire(const gateway_dispatch_ns_pol_t *pol, const char *method
     return buf;
 }
 
-/* tool 命名空间转发的调用端点凭据（B4-12）：在 params 顶层附签名令牌，
- * tool_d 仅对携带有效令牌的调用认可保留主体 external。签发/序列化失败返回
- * NULL，调用方按原始 params 转发（daemon 侧将拒绝自报 external）。 */
-static char *gw_tool_signed(const char *params_json)
+/* 需随转发携带 gateway 凭据的命名空间（B4-12/B5-06）：tool_d 校验端点
+ * 凭据以认可 external 主体；cupolas_d 的管理面校验能力位，所需能力取自
+ * gateway/.manifest 注册表，与网关 ACL 同源；未声明能力的方法只发基础
+ * 凭据（claim 不等于任何管理能力位）。 */
+#define GW_CAP_CUPOLAS_BASE "cap:cupolas.call"
+
+static char *gw_cap_signed(const char *ns, const char *method, const char *params_json)
 {
-    char *tok = rpc_gw_make();
-    cJSON *p = params_json && params_json[0] ? cJSON_Parse(params_json) : NULL;
+    char key[96];
+    char *tok = NULL;
+    cJSON *p;
     char *out;
 
+    if (strcmp(ns, "tool") == 0) {
+        tok = rpc_gw_make();
+    } else if (strcmp(ns, "cupolas") == 0) {
+        const char *perm = NULL;
+        int n = snprintf(key, sizeof(key), "%s.%s", ns, method);
+        if (n > 0 && (size_t)n < sizeof(key))
+            perm = gateway_dispatch_cap_perm_for(key);
+        tok = rpc_gw_make_cap(perm ? perm : GW_CAP_CUPOLAS_BASE);
+    } else {
+        return NULL;
+    }
+    p = params_json && params_json[0] ? cJSON_Parse(params_json) : NULL;
     if (!cJSON_IsObject(p)) {
         cJSON_Delete(p);
         p = cJSON_CreateObject();
@@ -161,7 +178,7 @@ static int sys_svc_dispatch(const char *ns, const char *method, const char *para
         return -1;
     }
 
-    char *signed_params = strcmp(pol->ns, "tool") == 0 ? gw_tool_signed(params_json) : NULL;
+    char *signed_params = gw_cap_signed(pol->ns, method, params_json);
     char *resp = gateway_dispatch_svc_call(sock, wire_method,
                                            signed_params ? signed_params : params_json,
                                            (int)timeout_ms);
